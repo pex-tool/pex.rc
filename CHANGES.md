@@ -1,5 +1,9 @@
 # Release Notes
 
+## 0.39.0
+
+This release adds support for PEP-832 virtual environment discovery to `pexrc -X build`.
+
 ## 0.38.0
 
 This release adds support for parent directory bindings to `pexrc -X build --bind-resource-path`
