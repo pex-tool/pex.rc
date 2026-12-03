@@ -4,7 +4,6 @@
 #![deny(clippy::all)]
 
 use std::env;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
@@ -109,28 +108,29 @@ pub fn python_exe() -> PathBuf {
 }
 
 #[fixture]
-pub fn venv_python_exe(python_exe: &Path) -> PathBuf {
+pub fn venv_dir(python_exe: &Path) -> PathBuf {
     let venv_dir = tmp_dir();
-    let python_exe_basename = {
-        assert!(
-            Command::new(python_exe)
-                .args(["-m", "venv"])
-                .arg(&venv_dir)
-                .spawn()
-                .unwrap()
-                .wait()
-                .unwrap()
-                .success()
-        );
-        OsString::from(python_exe.file_name().unwrap())
-    };
+    assert!(
+        Command::new(python_exe)
+            .args(["-m", "venv"])
+            .arg(&venv_dir)
+            .spawn()
+            .unwrap()
+            .wait()
+            .unwrap()
+            .success()
+    );
+    venv_dir
+}
 
+#[fixture]
+pub fn venv_python_exe(venv_dir: PathBuf, python_exe: &Path) -> PathBuf {
     if HOST.operating_system == OperatingSystem::Windows {
         venv_dir.join("Scripts")
     } else {
         venv_dir.join("bin")
     }
-    .join(python_exe_basename)
+    .join(python_exe.file_name().unwrap())
 }
 
 #[fixture]
