@@ -9,6 +9,9 @@ build-backend = "uv_build"
 
 [tool.uv]
 package = false
+# This is to ensure Windows arm64 works as expected.
+# See: https://github.com/astral-sh/uv/issues/12906#issuecomment-6220751211
+required-version = ">=0.13.0"
 
 [dependency-groups]
 dev = [
