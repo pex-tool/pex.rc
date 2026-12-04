@@ -8,6 +8,7 @@
 #![feature(trim_prefix_suffix)]
 
 pub mod install;
+mod pep_832;
 mod provenance;
 mod resolver;
 mod script;
@@ -17,6 +18,7 @@ use std::path::Path;
 
 use anyhow::anyhow;
 use fs_err as fs;
+pub use pep_832::discover;
 pub use provenance::{Collision, CollisionReport, Provenance};
 use python_proxy::ProxySource;
 pub use resolver::{InstallPaths, InstalledWheel, collect_installed_wheels};

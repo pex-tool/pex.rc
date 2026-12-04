@@ -5,7 +5,7 @@ cargo-features = ["profile-rustflags"]
 
 [package]
 name = "pexrc"
-version = "0.38.0"
+version = "0.39.0"
 edition = { workspace = true }
 publish = false
 
@@ -181,7 +181,7 @@ is_executable = "1.0"
 itertools = "0.15"
 jiff = "1.0"
 log = "0.4"
-mailparse = "0.18"
+mailparse = "0.19"
 oneshot = {  version = "0.2", features = ["std"] }
 open = "5.3"
 ouroboros = "0.18"
@@ -198,7 +198,7 @@ rayon = "1.12"
 reflink-copy = "0.1"
 regex = "1.12"
 rfc2047-decoder = "1.1"
-rstest = "0.28"
+rstest = "0.29"
 rust-ini = "0.21"
 rustix = { version = "1.1", features = ["fs", "system"]}
 same-file = "1.0"
@@ -224,15 +224,11 @@ url = "2.5"
 # does not have a feature to activate the dep.
 version-ranges = "*"
 walkdir = "2.5"
-windows-registry = "0.100"
-windows-version = "0.100"
+windows-registry = "0.101"
+windows-version = "0.101"
 which = "8.0"
 xz2 = "0.1"
-zip = {
-    git = "https://github.com/zip-rs/zip2", rev = "2cc72cb8ab54adf59f752ce390d9e4bd5bc330c4",
-    default-features = false,
-    features = ["jiff-1", "deflate", "zstd"]
-}
+zip = { version = "9.9", default-features = false, features = ["jiff-1", "deflate", "zstd"] }
 zstd = "0.14"
 
 [build-dependencies]

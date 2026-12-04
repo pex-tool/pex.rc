@@ -138,17 +138,21 @@ impl<'a> Display for Repository<'a> {
 }
 
 impl<'a> Repository<'a> {
-    fn venvs(venvs: Vec<PathBuf>) -> anyhow::Result<Self> {
+    fn venv_paths(venvs: Vec<PathBuf>) -> anyhow::Result<Self> {
         let venvs = venvs
             .into_par_iter()
             .map(|path| Virtualenv::load(Cow::Owned(path), &mut Scripts::Embedded))
             .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(Self::Venvs(Virtualenvs::new(venvs, |venvs| {
+        Ok(Self::venvs(venvs))
+    }
+
+    fn venvs(venvs: Vec<Virtualenv<'a>>) -> Self {
+        Self::Venvs(Virtualenvs::new(venvs, |venvs| {
             venvs
                 .iter()
                 .map(|venv| Platform::Interpreter(Cow::Borrowed(&venv.interpreter)))
                 .collect::<Vec<_>>()
-        })))
+        }))
     }
 
     fn wheels(wheels: Vec<PathBuf>) -> anyhow::Result<Self> {
@@ -171,8 +175,8 @@ impl<'a> Repository<'a> {
     }
 
     fn ambient() -> anyhow::Result<Option<Self>> {
-        Ok(if let Some(virtual_env) = env::var_os("VIRTUAL_ENV") {
-            Some(Self::venvs(vec![PathBuf::from(virtual_env)])?)
+        Ok(if let Ok(venv) = venv::discover(&mut Scripts::Embedded) {
+            Some(Self::venvs(vec![venv]))
         } else {
             None
         })
@@ -1334,7 +1338,7 @@ impl Build {
             via clap `conflicts_with`."
         );
         let repository = if !self.venvs.is_empty() {
-            Some(Repository::venvs(self.venvs)?)
+            Some(Repository::venv_paths(self.venvs)?)
         } else if !self.wheels.is_empty() {
             Some(Repository::wheels(self.wheels)?)
         } else if let Some(repo) = Repository::ambient()? {

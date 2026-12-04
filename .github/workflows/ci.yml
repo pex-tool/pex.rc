@@ -127,11 +127,6 @@ jobs:
           echo PYTEST_ADDOPTS="--basetemp C:/tmp/gha/pytest" >> ${GITHUB_ENV}
       - name: Run Tests
         run: |
-          if [ "${{ matrix.os }}" == "windows-11-arm" ]; then
-            # N.B.: We force arch to get arm64 PBS builds for Windows arm64 machines.
-            # See: https://github.com/astral-sh/uv/issues/12906
-            export UV_PYTHON="cpython-$(cat .python-version)-windows-aarch64"
-          fi
           cargo --color always test --all
           uv run dev-cmd --color always test -- --release -vvs
 

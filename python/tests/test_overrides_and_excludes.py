@@ -4,7 +4,6 @@
 from __future__ import absolute_import
 
 import contextlib
-import glob
 import json
 import os
 import subprocess
@@ -74,15 +73,14 @@ def test_overrides_and_excludes(
 
     wheels = os.path.join(str(tmpdir), "wheels")
     subprocess.check_call(args=["pyproject-build", "--wheel", "-o", wheels, project])
-    built_wheels = glob.glob(os.path.join(wheels, "*.whl"))
-    assert len(built_wheels) == 1
-    example_wheel = built_wheels[0]
 
     example_pex = os.path.join(str(tmpdir), "example.pex")
     subprocess.check_call(
         args=[
             "pex",
-            example_wheel,
+            "--find-links",
+            wheels,
+            "example==0.1.0",
             "--exclude",
             "requests<3",
             "--override",
@@ -91,7 +89,7 @@ def test_overrides_and_excludes(
             "psutil=ansicolors==1.1.8",
             "-o",
             example_pex,
-        ]
+        ],
     )
 
     injected_pex = compare(
