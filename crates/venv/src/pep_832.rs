@@ -132,15 +132,16 @@ mod tests {
         .unwrap();
         assert_eq!(&venv_dir, venv.prefix());
 
+        let expected_venv_dir = venv_dir.canonicalize().unwrap();
         let subdir = chroot.join("subdir");
         let assert_discovered = || {
             let venv =
                 discover_internal(&mut Scripts::Embedded, Some(&chroot), TestEnv(None)).unwrap();
-            assert_eq!(&venv_dir, &venv.prefix().canonicalize().unwrap());
+            assert_eq!(&expected_venv_dir, &venv.prefix().canonicalize().unwrap());
 
             let venv =
                 discover_internal(&mut Scripts::Embedded, Some(&subdir), TestEnv(None)).unwrap();
-            assert_eq!(&venv_dir, &venv.prefix().canonicalize().unwrap());
+            assert_eq!(&expected_venv_dir, &venv.prefix().canonicalize().unwrap());
         };
 
         fs::write(&venv_path, venv_dir.to_str().unwrap()).unwrap();
