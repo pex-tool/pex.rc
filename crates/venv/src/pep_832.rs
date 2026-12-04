@@ -149,14 +149,7 @@ mod tests {
 
         // Test a classic .venv/ dir instead of a PEP-832 re-director file.
         fs::remove_file(&venv_path).unwrap();
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&venv_dir, &venv_path).unwrap();
-        }
-        #[cfg(windows)]
-        {
-            std::os::windows::fs::junction_point(&venv_dir, &venv_path).unwrap();
-        }
+        platform::link_dir(&venv_dir, &venv_path).unwrap();
         assert_discovered();
     }
 }

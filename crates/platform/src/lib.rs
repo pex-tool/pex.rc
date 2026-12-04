@@ -7,6 +7,7 @@
 
 #![deny(clippy::all)]
 #![cfg_attr(windows, feature(once_cell_try_insert))]
+#![cfg_attr(windows, feature(junction_point))]
 
 #[cfg(unix)]
 pub mod unix;
@@ -31,6 +32,7 @@ pub use unix::{
     PATH_SEP,
     exec,
     is_executable,
+    link_dir,
     mark_executable,
     path_as_bytes,
     path_for_terminal_output,
@@ -42,6 +44,7 @@ pub use windows::{
     PATH_SEP,
     exec,
     is_executable,
+    link_dir,
     mark_executable,
     path_as_bytes,
     path_for_terminal_output,

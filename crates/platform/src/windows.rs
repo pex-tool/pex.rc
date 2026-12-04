@@ -14,6 +14,10 @@ use crate::Perms;
 
 pub const PATH_SEP: char = ';';
 
+pub fn link_dir(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> io::Result<()> {
+    std::os::windows::fs::junction_point(src, dst)
+}
+
 pub fn symlink_or_link_or_copy(
     src: impl AsRef<Path>,
     dst: impl AsRef<Path>,
