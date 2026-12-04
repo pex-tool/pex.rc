@@ -91,6 +91,7 @@ def test_overrides_and_excludes(
             "psutil=ansicolors==1.1.8",
             "-o",
             example_pex,
+            "-vvv",
         ]
     )
 
