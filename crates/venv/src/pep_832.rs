@@ -134,10 +134,12 @@ mod tests {
 
         let subdir = chroot.join("subdir");
         let assert_discovered = || {
-            let venv = discover_internal(&mut Scripts::Embedded, Some(&chroot), TestEnv(None)).unwrap();
+            let venv =
+                discover_internal(&mut Scripts::Embedded, Some(&chroot), TestEnv(None)).unwrap();
             assert_eq!(&venv_dir, &venv.prefix().canonicalize().unwrap());
 
-            let venv = discover_internal(&mut Scripts::Embedded, Some(&subdir), TestEnv(None)).unwrap();
+            let venv =
+                discover_internal(&mut Scripts::Embedded, Some(&subdir), TestEnv(None)).unwrap();
             assert_eq!(&venv_dir, &venv.prefix().canonicalize().unwrap());
         };
 
