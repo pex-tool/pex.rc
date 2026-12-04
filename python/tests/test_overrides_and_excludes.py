@@ -79,7 +79,7 @@ def test_overrides_and_excludes(
     example_wheel = built_wheels[0]
 
     example_pex = os.path.join(str(tmpdir), "example.pex")
-    subprocess.check_call(
+    process = subprocess.Popen(
         args=[
             "pex",
             example_wheel,
@@ -92,8 +92,18 @@ def test_overrides_and_excludes(
             "-o",
             example_pex,
             "-vvv",
-        ]
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
+    stdout, stderr = process.communicate()
+    print(">>> STDOUT:", file=sys.stderr)
+    print("-----------", file=sys.stderr)
+    print(stdout, file=sys.stderr)
+    print(">>> STDERR:", file=sys.stderr)
+    print("-----------", file=sys.stderr)
+    print(stderr, file=sys.stderr)
+    assert process.returncode == 0
 
     injected_pex = compare(
         example_pex,
