@@ -13,7 +13,7 @@ use scripts::Scripts;
 
 use crate::Virtualenv;
 
-pub trait Env {
+trait Env {
     fn var_os(&self, name: impl AsRef<OsStr>) -> Option<OsString>;
 }
 
@@ -57,14 +57,20 @@ fn discover_internal<'a>(
         } else if candidate.is_file() {
             let file = fs::File::open(&candidate)?;
             if let Some(Ok(line)) = BufReader::new(file).lines().next() {
-                return Virtualenv::load(Cow::Owned(PathBuf::from(line)), scripts).with_context(
-                    || {
-                        format!(
-                            "Loading venv discovered from .venv re-director file at {candidate}",
-                            candidate = candidate.display()
-                        )
-                    },
-                );
+                let venv_dir = {
+                    let dir_path = PathBuf::from(line);
+                    if dir_path.is_relative() {
+                        path.join(dir_path)
+                    } else {
+                        dir_path
+                    }
+                };
+                return Virtualenv::load(Cow::Owned(venv_dir), scripts).with_context(|| {
+                    format!(
+                        "Loading venv discovered from .venv re-director file at {candidate}",
+                        candidate = candidate.display()
+                    )
+                });
             } else {
                 bail!(
                     "An invalid .venv re-director file with no content was discovered at \
