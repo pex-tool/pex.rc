@@ -120,8 +120,8 @@ mod tests {
             discover_internal(&mut Scripts::Embedded, venv_dir.parent(), TestEnv(None)).is_err()
         );
 
-        let redirector_path = chroot.join(".venv");
-        fs::write(&redirector_path, "").unwrap();
+        let venv_path = chroot.join(".venv");
+        fs::write(&venv_path, "").unwrap();
         assert!(discover_internal(&mut Scripts::Embedded, Some(&chroot), TestEnv(None)).is_err());
 
         let venv = discover_internal(
@@ -132,13 +132,29 @@ mod tests {
         .unwrap();
         assert_eq!(&venv_dir, venv.prefix());
 
-        fs::write(redirector_path, venv_dir.to_str().unwrap()).unwrap();
-        let venv = discover_internal(&mut Scripts::Embedded, Some(&chroot), TestEnv(None)).unwrap();
-        assert_eq!(&venv_dir, venv.prefix());
-
         let subdir = chroot.join("subdir");
+        let assert_discovered = || {
+            let venv = discover_internal(&mut Scripts::Embedded, Some(&chroot), TestEnv(None)).unwrap();
+            assert_eq!(&venv_dir, &venv.prefix().canonicalize().unwrap());
+
+            let venv = discover_internal(&mut Scripts::Embedded, Some(&subdir), TestEnv(None)).unwrap();
+            assert_eq!(&venv_dir, &venv.prefix().canonicalize().unwrap());
+        };
+
+        fs::write(&venv_path, venv_dir.to_str().unwrap()).unwrap();
         fs::create_dir(&subdir).unwrap();
-        let venv = discover_internal(&mut Scripts::Embedded, Some(&subdir), TestEnv(None)).unwrap();
-        assert_eq!(&venv_dir, venv.prefix());
+        assert_discovered();
+
+        // Test a classic .venv/ dir instead of a PEP-832 re-director file.
+        fs::remove_file(&venv_path).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&venv_dir, &venv_path).unwrap();
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::junction_point(&venv_dir, &venv_path).unwrap();
+        }
+        assert_discovered();
     }
 }
