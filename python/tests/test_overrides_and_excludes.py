@@ -99,10 +99,10 @@ def test_overrides_and_excludes(
     stdout, stderr = process.communicate()
     print(">>> STDOUT:", file=sys.stderr)
     print("-----------", file=sys.stderr)
-    print(stdout, file=sys.stderr)
+    print(stdout.decode(), file=sys.stderr)
     print(">>> STDERR:", file=sys.stderr)
     print("-----------", file=sys.stderr)
-    print(stderr, file=sys.stderr)
+    print(stderr.decode(), file=sys.stderr)
     assert process.returncode == 0
 
     injected_pex = compare(
