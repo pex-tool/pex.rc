@@ -228,11 +228,7 @@ windows-registry = "0.101"
 windows-version = "0.101"
 which = "8.0"
 xz2 = "0.1"
-zip = {
-    git = "https://github.com/zip-rs/zip2", rev = "2cc72cb8ab54adf59f752ce390d9e4bd5bc330c4",
-    default-features = false,
-    features = ["jiff-1", "deflate", "zstd"]
-}
+zip = { version = "9.9", default-features = false, features = ["jiff-1", "deflate", "zstd"] }
 zstd = "0.14"
 
 [build-dependencies]

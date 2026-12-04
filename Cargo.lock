@@ -186,7 +186,7 @@ dependencies = [
  "platform",
  "python-platform",
  "shlex",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -244,7 +244,7 @@ dependencies = [
  "url",
  "which",
  "xz2",
- "zip 9.8.2",
+ "zip",
 ]
 
 [[package]]
@@ -2398,7 +2398,7 @@ dependencies = [
  "version-ranges",
  "walkdir",
  "wheel",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -2461,7 +2461,7 @@ dependencies = [
  "version-ranges",
  "walkdir",
  "wheel",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
  "zstd",
 ]
@@ -2617,7 +2617,7 @@ dependencies = [
  "rfc2047-decoder",
  "tar",
  "thiserror 2.0.20",
- "zip 9.2.0",
+ "zip",
 ]
 
 [[package]]
@@ -2656,7 +2656,7 @@ dependencies = [
  "platform",
  "target",
  "windows 0.101.0",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -2903,7 +2903,7 @@ dependencies = [
  "tracing",
  "walkdir",
  "wheel",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -3219,7 +3219,7 @@ dependencies = [
  "include_dir",
  "strum",
  "strum_macros",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -3853,7 +3853,7 @@ dependencies = [
  "tracing",
  "url",
  "venv",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -4115,7 +4115,7 @@ dependencies = [
  "url",
  "walkdir",
  "wheel",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -4265,7 +4265,7 @@ dependencies = [
  "serde_json",
  "testing",
  "url",
- "zip 9.8.2",
+ "zip",
  "zip-ext",
 ]
 
@@ -4803,25 +4803,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.2.0"
+version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f5b58784007ff6e5f280ec82c8596686a3b9b5dd5836c63288d4479f84728b9"
-dependencies = [
- "crc32fast",
- "flate2",
- "getrandom 0.4.3",
- "indexmap 2.14.2",
- "memchr",
- "nix",
- "typed-path",
- "windows-sys 0.61.2",
- "zopfli",
-]
-
-[[package]]
-name = "zip"
-version = "9.8.2"
-source = "git+https://github.com/zip-rs/zip2?rev=2cc72cb8ab54adf59f752ce390d9e4bd5bc330c4#2cc72cb8ab54adf59f752ce390d9e4bd5bc330c4"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
@@ -4846,7 +4830,7 @@ dependencies = [
  "anyhow",
  "jiff 1.0.2",
  "platform",
- "zip 9.8.2",
+ "zip",
 ]
 
 [[package]]
