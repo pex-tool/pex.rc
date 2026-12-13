@@ -1,5 +1,9 @@
 # Release Notes
 
+## 0.39.1
+
+This release upgrades rustls to ensure PQC is always preferred when available.
+
 ## 0.39.0
 
 This release adds support for PEP-832 virtual environment discovery to `pexrc -X build`.
