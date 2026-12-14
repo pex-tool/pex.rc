@@ -33,6 +33,9 @@ const BUILD_STD_CARGO_OPTIONS: &[&str] = &[
 const DEFAULT_RUSTFLAGS: &[&str] = &[
     // This gets us lib musl dynamic linking.
     "-Ctarget-feature=-crt-static",
+    // This works around a missing `__rust_enable_lse` symbol from compiler_builtins for aarch64
+    // by raising the floor to ARMv8.1 (~2016 wide adoption).
+    "-Ctarget-feature=+lse",
 ];
 
 const OPTIMIZE_SIZE_RUSTFLAGS: &[&str] = &[

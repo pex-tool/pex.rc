@@ -4,8 +4,6 @@
 #![deny(clippy::all)]
 #![feature(exit_status_error)]
 #![feature(normalize_lexically)]
-#![feature(slice_split_once)]
-#![feature(trim_prefix_suffix)]
 
 pub mod install;
 mod pep_832;

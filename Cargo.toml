@@ -40,7 +40,7 @@ members = [
 ]
 
 [package.metadata.build]
-zig_version = "0.16.0"
+zig_version = "0.17.1"
 
 [package.metadata.build.cargo_binstall]
 version = "1.17.4"
@@ -101,7 +101,7 @@ default_version = "2.17"  # Released: 2012-12-25
 
 [package.metadata.build.glibc.by_platform]
 # N.B.: These were determined by bisecting to clean builds.
-powerpc64le-unknown-linux-gnu = "2.19"  # Released: 2014-02-07
+powerpc64le-unknown-linux-gnu = "2.32"  # Released: 2020-08-05
 riscv64gc-unknown-linux-gnu = "2.27"  # Released: 2018-02-01
 
 [package.metadata.build.mac_osx_sdk]
@@ -125,6 +125,9 @@ fingerprint = {
 # N.B.: This is needed to get a debug build for the Windows clib dll. It turns out COFF only
 # supports 2^16 symbols and we have edged over that.
 rustflags = ["-Zshare-generics=off"]
+# TODO(John Sirois): Instead of making dev / test panic abort, fix build.rs to not pass custom
+# RUSTFLAGS for these profiles.
+panic = "abort"
 
 [profile.release]
 codegen-units = 1

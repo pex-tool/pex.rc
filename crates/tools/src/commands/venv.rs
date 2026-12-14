@@ -67,10 +67,10 @@ impl AsRef<str> for InstallScope {
     }
 }
 
-impl TryFrom<&str> for InstallScope {
-    type Error = anyhow::Error;
+impl FromStr for InstallScope {
+    type Err = anyhow::Error;
 
-    fn try_from(value: &str) -> anyhow::Result<Self> {
+    fn from_str(value: &str) -> anyhow::Result<Self> {
         Ok(Self(match value {
             "all" => Scope::All,
             "deps" => Scope::Deps,
@@ -193,7 +193,7 @@ impl InstallScopeState {
     fn load(venv_dir: &Path) -> anyhow::Result<Self> {
         let state_file = venv_dir.join(".pex-venv-scope");
         let prior_state = match fs::read_to_string(&state_file) {
-            Ok(contents) => Some(InstallScope::try_from(contents.trim())?),
+            Ok(contents) => Some(contents.trim().parse()?),
             Err(err) => match err.kind() {
                 ErrorKind::NotFound => None,
                 _ => bail!("Failed to read state file from prior venv: {err}"),

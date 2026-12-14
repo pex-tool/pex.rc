@@ -224,16 +224,14 @@ impl BinstallTool {
 
     fn min_version(&self) -> semver::Version {
         match *self {
-            BinstallTool::CargoZigbuild => semver::Version::new(0, 23, 0),
-            BinstallTool::Uv => semver::Version::new(0, 12, 2),
+            BinstallTool::CargoZigbuild => semver::Version::new(0, 25, 0),
+            BinstallTool::Uv => semver::Version::new(0, 13, 15),
         }
     }
 
     fn max_version_exclusive(&self) -> Option<semver::Version> {
         match *self {
-            // N.B.: We're affected by https://github.com/rust-cross/cargo-zigbuild/issues/479 which
-            // was introduced 0.23.4
-            BinstallTool::CargoZigbuild => Some(semver::Version::new(0, 23, 4)),
+            BinstallTool::CargoZigbuild => None,
             BinstallTool::Uv => None,
         }
     }
