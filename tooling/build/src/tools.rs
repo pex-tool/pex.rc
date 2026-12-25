@@ -224,7 +224,7 @@ impl BinstallTool {
 
     fn min_version(&self) -> semver::Version {
         match *self {
-            BinstallTool::CargoZigbuild => semver::Version::new(0, 25, 0),
+            BinstallTool::CargoZigbuild => semver::Version::new(0, 25, 1),
             BinstallTool::Uv => semver::Version::new(0, 13, 15),
         }
     }
