@@ -26,24 +26,32 @@ const BUILD_STD_CARGO_OPTIONS: &[&str] = &[
     // N.B.: This gets us the stdlib compiled locally and LTO'ed into the binaries and libraries
     // we produce for space (and speed) savings.
     // See https://github.com/johnthagen/min-sized-rust for the inspiration.
-    "-Zbuild-std=std,panic_abort",
-    "-Zbuild-std-features=optimize_for_size",
+    "-Z",
+    "build-std=std,panic_abort",
+    "-Z",
+    "build-std-features=optimize_for_size",
 ];
 
 const DEFAULT_RUSTFLAGS: &[&str] = &[
     // This gets us lib musl dynamic linking.
-    "-Ctarget-feature=-crt-static",
+    "-C",
+    "target-feature=-crt-static",
     // This works around a missing `__rust_enable_lse` symbol from compiler_builtins for aarch64
     // by raising the floor to ARMv8.1 (~2016 wide adoption).
-    "-Ctarget-feature=+lse",
+    "-C",
+    "target-feature=+lse",
 ];
 
 const OPTIMIZE_SIZE_RUSTFLAGS: &[&str] = &[
     // See https://github.com/johnthagen/min-sized-rust for the inspiration.
-    "-Zunstable-options",
-    "-Zfmt-debug=none",
-    "-Zlocation-detail=none",
-    "-Cpanic=immediate-abort",
+    "-Z",
+    "unstable-options",
+    "-Z",
+    "fmt-debug=none",
+    "-Z",
+    "location-detail=none",
+    "-C",
+    "panic=immediate-abort",
 ];
 
 #[derive(Copy, Clone)]
