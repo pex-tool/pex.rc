@@ -1083,8 +1083,8 @@ pub struct Build {
     /// no targets are specified, the interpreter for each specified venv is considered a target. A
     /// full transitive closure is confirmed for each target.
     #[arg(
-        long,
-        visible_aliases = ["venv", "prefix"],
+        long = "venv",
+        visible_alias = "prefix",
         value_name = "PATH",
         help_heading = "Contents",
         conflicts_with = "wheels",
@@ -2475,8 +2475,8 @@ fn resolve_wheel_files<'a>(
                 Ok((None, vec![]))
             } else {
                 bail!(
-                    "Cannot resolve requirements without either `--wheels` or `--installed-wheels` \
-                    or an activated virtual environment."
+                    "Cannot resolve requirements without `--wheels` or `--venv` or an activated \
+                    virtual environment."
                 )
             }
         }
