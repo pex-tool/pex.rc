@@ -29,7 +29,11 @@ fn test_collect_installed_wheels_empty(
     )
     .unwrap();
 
-    assert!(collect_installed_wheels(&venv).unwrap().is_empty());
+    assert!(
+        collect_installed_wheels(&venv.site_packages())
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[rstest]
@@ -56,8 +60,8 @@ fn test_collect_installed_wheels_uv(tmp_dir: PathBuf, mut embedded_scripts: Scri
             .success()
     );
 
-    let venv = Virtualenv::load(Cow::Owned(tmp_dir), &mut embedded_scripts).unwrap();
-    let installed_wheels = collect_installed_wheels(&venv).unwrap();
+    let venv = Virtualenv::load(&tmp_dir, &mut embedded_scripts).unwrap();
+    let installed_wheels = collect_installed_wheels(&venv.site_packages()).unwrap();
     let install_paths = InstallPaths::for_venv(&venv).unwrap();
     let zip_options = ZipOptions::default();
     for installed_wheel in &installed_wheels {
@@ -81,8 +85,8 @@ fn test_collect_installed_wheels_pex(tmp_dir: PathBuf, mut embedded_scripts: Scr
             .success()
     );
 
-    let venv = Virtualenv::load(Cow::Owned(tmp_dir), &mut embedded_scripts).unwrap();
-    let installed_wheels = collect_installed_wheels(&venv).unwrap();
+    let venv = Virtualenv::load(&tmp_dir, &mut embedded_scripts).unwrap();
+    let installed_wheels = collect_installed_wheels(&venv.site_packages()).unwrap();
     let install_paths = InstallPaths::for_venv(&venv).unwrap();
     let zip_options = ZipOptions::default();
     for installed_wheel in &installed_wheels {

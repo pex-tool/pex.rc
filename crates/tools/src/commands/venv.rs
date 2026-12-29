@@ -283,7 +283,7 @@ pub(crate) fn create(python: Option<&Path>, pex: Pex, args: VenvArgs) -> anyhow:
 
     let install_scope_state = InstallScopeState::load(&args.venv_dir)?;
     let venv = if install_scope_state.is_partial_install() && !args.force {
-        Virtualenv::load(Cow::Borrowed(&args.venv_dir), &mut scripts)?
+        Virtualenv::load(&args.venv_dir, &mut scripts)?
     } else {
         let venv = Virtualenv::create(
             Cow::Owned(resolve.interpreter),

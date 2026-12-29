@@ -393,6 +393,12 @@ impl InterpreterConstraints {
     }
 }
 
+impl From<InterpreterConstraint> for InterpreterConstraints {
+    fn from(value: InterpreterConstraint) -> Self {
+        Self(vec![value])
+    }
+}
+
 impl From<Vec<InterpreterConstraint>> for InterpreterConstraints {
     fn from(value: Vec<InterpreterConstraint>) -> Self {
         Self(value)

@@ -160,7 +160,7 @@ pub fn mount(python: &Path, pex: &Path) -> anyhow::Result<PathBuf> {
         None,
         true,
     )
-    .map(|venv| venv.prefix().join(&venv.site_packages_relpath))
+    .map(|venv| venv.site_packages())
 }
 
 #[instrument(level = "debug", skip_all)]
@@ -302,7 +302,7 @@ fn prepare_venv<'a>(
     } else {
         info!("Loading cached venv at {path}", path = venv_dir.display());
         let mut scripts = pex.scripts()?;
-        Virtualenv::load(Cow::Owned(venv_dir), &mut scripts)
+        Virtualenv::load(&venv_dir, &mut scripts)
     }
 }
 

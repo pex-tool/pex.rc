@@ -79,7 +79,7 @@ pub fn resolve_wheels<'a>(
     target: &impl PythonPlatform<'a>,
     requirements: &[Requirement<Url>],
     wheel_files: Vec<WheelFile<'a>>,
-    metadata_reader: &mut impl MetadataReader,
+    metadata_reader: &impl MetadataReader,
     dependency_configuration: &DependencyConfiguration,
     collect_extra_metadata: Option<CollectWheelMetadata<'a>>,
     ignore_errors: bool,
