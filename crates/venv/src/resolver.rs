@@ -28,22 +28,23 @@ use zip_ext::{FileOptions, PathOptions, ZipOptions, ZipWriterExt};
 use crate::Virtualenv;
 use crate::script::{PythonScript, PythonVersion};
 
-pub struct InstallPaths<'a> {
+#[derive(Clone)]
+pub struct InstallPaths {
     python_version: Option<PythonVersion>,
-    data: Cow<'a, Path>,
-    headers_base: Cow<'a, Path>,
-    platlib: Option<Cow<'a, Path>>,
-    pub purelib: Cow<'a, Path>,
-    scripts: Cow<'a, Path>,
+    data: PathBuf,
+    headers_base: PathBuf,
+    platlib: Option<PathBuf>,
+    pub purelib: PathBuf,
+    scripts: PathBuf,
 }
 
 static PYTHON_VERSION_DIR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^python(?<major>\d)\.(?<minor>\d+)$").expect("This is a known good regex.")
 });
 
-impl<'a> InstallPaths<'a> {
+impl InstallPaths {
     #[cfg(unix)]
-    pub fn for_prefix(prefix: &'a Path) -> anyhow::Result<Self> {
+    pub fn for_prefix(prefix: &Path) -> anyhow::Result<Self> {
         match Self::posix_prefix(prefix) {
             Ok(install_paths) => Ok(install_paths),
             Err(posix_err) => match Self::nt_prefix(prefix) {
@@ -58,7 +59,7 @@ impl<'a> InstallPaths<'a> {
     }
 
     #[cfg(windows)]
-    pub fn for_prefix(prefix: &'a Path) -> anyhow::Result<Self> {
+    pub fn for_prefix(prefix: &Path) -> anyhow::Result<Self> {
         match Self::nt_prefix(prefix) {
             Ok(install_paths) => Ok(install_paths),
             Err(nt_err) => match Self::posix_prefix(prefix) {
@@ -73,7 +74,7 @@ impl<'a> InstallPaths<'a> {
     }
 
     // See: https://docs.python.org/3/library/sysconfig.html#posix-prefix
-    fn posix_prefix(prefix: &'a Path) -> anyhow::Result<Self> {
+    fn posix_prefix(prefix: &Path) -> anyhow::Result<Self> {
         let lib_dir = prefix.join("lib");
         if !lib_dir.is_dir() {
             bail!(
@@ -141,16 +142,16 @@ impl<'a> InstallPaths<'a> {
         ));
         Ok(InstallPaths {
             python_version: Some(python_version),
-            data: Cow::Borrowed(prefix),
-            headers_base: Cow::Owned(headers_base),
+            data: prefix.to_path_buf(),
+            headers_base,
             platlib: None,
-            purelib: Cow::Owned(purelib),
-            scripts: Cow::Owned(prefix.join("bin")),
+            purelib,
+            scripts: prefix.join("bin"),
         })
     }
 
     // See: https://docs.python.org/3/library/sysconfig.html#nt
-    fn nt_prefix(prefix: &'a Path) -> anyhow::Result<Self> {
+    fn nt_prefix(prefix: &Path) -> anyhow::Result<Self> {
         let purelib = prefix.join("Lib").join("site-packages");
         if !purelib.is_dir() {
             bail!(
@@ -160,22 +161,21 @@ impl<'a> InstallPaths<'a> {
         }
         Ok(InstallPaths {
             python_version: None,
-            data: Cow::Borrowed(prefix),
-            headers_base: Cow::Owned(prefix.join("Include")),
+            data: prefix.to_path_buf(),
+            headers_base: prefix.join("Include"),
             platlib: None,
-            purelib: Cow::Owned(purelib),
-            scripts: Cow::Owned(prefix.join("Scripts")),
+            purelib,
+            scripts: prefix.join("Scripts"),
         })
     }
 
-    pub fn for_venv(venv: &'a Virtualenv<'a>) -> anyhow::Result<Self> {
+    pub fn for_venv(venv: &Virtualenv) -> anyhow::Result<Self> {
         let get_sysconfig_path = |name| {
             venv.interpreter
                 .details
                 .paths
                 .get(name)
-                .map(PathBuf::as_path)
-                .map(Cow::Borrowed)
+                .cloned()
                 .ok_or_else(|| {
                     anyhow!(
                         "The venv at {venv} unexpectedly has no sysconfig path for '{name}'",
@@ -187,14 +187,14 @@ impl<'a> InstallPaths<'a> {
         Ok(Self {
             python_version: Some(venv.interpreter.details.version.into()),
             data: get_sysconfig_path("data")?,
-            headers_base: Cow::Owned(venv.headers_prefix()),
+            headers_base: venv.headers_prefix(),
             platlib: Some(get_sysconfig_path("platlib")?),
             purelib: get_sysconfig_path("purelib")?,
             scripts: get_sysconfig_path("scripts")?,
         })
     }
 
-    fn platlib(&self) -> &Cow<'_, Path> {
+    fn platlib(&self) -> &Path {
         self.platlib.as_ref().unwrap_or(&self.purelib)
     }
 
@@ -329,6 +329,10 @@ impl InstalledWheel {
             entry_points,
             editable,
         })
+    }
+
+    pub fn metadata_dirs(&self) -> MetadataDirs {
+        self.metadata_dirs.clone()
     }
 
     pub fn editable(&self) -> Option<&Path> {

@@ -34,7 +34,6 @@ use interpreter::{
     VersionSpecificity,
 };
 use logging::FlushGuard;
-use ouroboros::self_referencing;
 use pep440_rs::VersionSpecifiers;
 use pep508_rs::{MarkerTree, Requirement, VerbatimUrl, VersionOrUrl};
 use pex::{
@@ -105,12 +104,23 @@ use crate::interpreter_selection::{InterpreterSelection, InterpreterSelectionArg
 use crate::target::{PythonPlatform, RequiredTargets};
 use crate::zip_settings::ZipArgs;
 
-#[self_referencing]
 struct PrefixInstall {
     prefix: PathBuf,
-    #[borrows(prefix)]
-    #[covariant]
-    install_paths: InstallPaths<'this>,
+    install_paths: InstallPaths,
+}
+
+impl PrefixInstall {
+    fn new(prefix: PathBuf) -> anyhow::Result<Self> {
+        let install_paths = InstallPaths::for_prefix(&prefix)?;
+        Ok(Self {
+            prefix,
+            install_paths,
+        })
+    }
+
+    fn site_packages(&self) -> &Path {
+        &self.install_paths.purelib
+    }
 }
 
 enum InstalledWheels<'a> {
@@ -124,9 +134,7 @@ impl<'a> InstalledWheels<'a> {
             if let Ok(venv) = Virtualenv::load(&prefix, &mut Scripts::Embedded) {
                 Self::Virtualenv(venv)
             } else {
-                Self::PrefixInstall(PrefixInstall::try_new(prefix, |prefix| {
-                    InstallPaths::for_prefix(prefix)
-                })?)
+                Self::PrefixInstall(PrefixInstall::new(prefix)?)
             },
         )
     }
@@ -143,7 +151,7 @@ impl<'a> InstalledWheels<'a> {
     fn site_packages(&self) -> Cow<'_, Path> {
         match self {
             InstalledWheels::PrefixInstall(prefix_install) => {
-                prefix_install.borrow_install_paths().purelib.clone()
+                Cow::Borrowed(prefix_install.site_packages())
             }
             InstalledWheels::Virtualenv(venv) => Cow::Owned(venv.site_packages()),
         }
@@ -154,11 +162,7 @@ impl<'a> Display for InstalledWheels<'a> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             InstalledWheels::PrefixInstall(prefix_install) => {
-                write!(
-                    f,
-                    "prefix install at {}",
-                    prefix_install.borrow_prefix().display()
-                )
+                write!(f, "prefix install at {}", prefix_install.prefix.display())
             }
             InstalledWheels::Virtualenv(venv) => {
                 write!(f, "venv at {}", venv.interpreter.details.prefix.display())
@@ -167,9 +171,63 @@ impl<'a> Display for InstalledWheels<'a> {
     }
 }
 
+struct Installed {
+    file_name: String,
+    wheel: InstalledWheel,
+    install_paths: InstallPaths,
+}
+
+impl Installed {
+    fn new(wheel: InstalledWheel, install_paths: InstallPaths) -> anyhow::Result<Self> {
+        Ok(Self {
+            file_name: wheel.file_name()?,
+            wheel,
+            install_paths,
+        })
+    }
+
+    fn site_packages(&self) -> &Path {
+        self.install_paths.purelib.as_ref()
+    }
+}
+
+enum Wheel {
+    File(PathBuf),
+    Installed(Box<Installed>),
+}
+
+impl Wheel {
+    fn file_name(&self) -> anyhow::Result<&str> {
+        match self {
+            Wheel::File(path) => path
+                .file_name()
+                .and_then(|file_name| file_name.to_str())
+                .ok_or_else(|| {
+                    anyhow!(
+                        "Invalid path {path}: file name is not UTF-8.",
+                        path = path.display()
+                    )
+                }),
+            Wheel::Installed(installed) => Ok(&installed.file_name),
+        }
+    }
+
+    fn fingerprinted(&self, zip_options: &ZipOptions) -> anyhow::Result<FingerprintedWheel> {
+        match self {
+            Wheel::File(path) => cache_wheel(path, zip_options),
+            Wheel::Installed(installed) => pack_wheel(
+                &installed.wheel,
+                &installed.install_paths,
+                zip_options,
+                BuildSystemVenvBuilder::wont_build_editables_for_prefix_installs,
+            ),
+        }
+    }
+}
+
 enum Repository<'a> {
     InstalledWheels(Vec<InstalledWheels<'a>>),
-    Wheels(Vec<PathBuf>),
+    Wheels(Vec<Wheel>),
 }
 
 impl<'a> Display for Repository<'a> {
@@ -209,16 +267,39 @@ impl<'a> Repository<'a> {
         let mut wheel_files = Vec::with_capacity(wheels.len());
         for wheel in wheels {
             if wheel.is_dir() {
-                for entry in wheel.read_dir()? {
-                    let entry = entry?;
-                    if entry.file_type()?.is_file()
-                        && entry.file_name().as_encoded_bytes().ends_with(b".whl")
-                    {
-                        wheel_files.push(entry.path())
+                if let Ok(install_paths) = InstallPaths::for_prefix(&wheel) {
+                    let installed_wheels = collect_installed_wheels(&install_paths.purelib)?;
+                    // N.B.: A length of 1 should be the overwhelmingly common case; so we optimize
+                    // that with no clone.
+                    if installed_wheels.len() == 1 {
+                        let installed_wheel = installed_wheels
+                            .into_iter()
+                            .next()
+                            .expect("We checked there was 1.");
+                        wheel_files.push(Wheel::Installed(Box::new(Installed::new(
+                            installed_wheel,
+                            install_paths,
+                        )?)))
+                    } else {
+                        for installed_wheel in installed_wheels {
+                            wheel_files.push(Wheel::Installed(Box::new(Installed::new(
+                                installed_wheel,
+                                install_paths.clone(),
+                            )?)))
+                        }
+                    }
+                } else {
+                    for entry in wheel.read_dir()? {
+                        let entry = entry?;
+                        if entry.file_type()?.is_file()
+                            && entry.file_name().as_encoded_bytes().ends_with(b".whl")
+                        {
+                            wheel_files.push(Wheel::File(entry.path()))
+                        }
                     }
                 }
             } else {
-                wheel_files.push(wheel)
+                wheel_files.push(Wheel::File(wheel))
             }
         }
         Ok(Self::Wheels(wheel_files))
@@ -1415,8 +1496,6 @@ impl Build {
 
         let mut requirements = Requirements::try_from(self.requirements)?;
         let mut interpreter_selection = self.interpreter_selection_args.finalize();
-        let platform_interpreters =
-            PlatformInterpreters::new(interpreter_selection.search_path.as_ref())?;
         let entry_point = if let Some(entry_point) = self.entry_point {
             Some(PexEntryPoint::EntryPoint(entry_point))
         } else if let Some(exe) = self.exe {
@@ -1553,7 +1632,6 @@ impl Build {
                     repository.as_ref(),
                     self.venv_system_site_packages,
                     &platforms,
-                    &platform_interpreters,
                     &requirements,
                     &zip_options,
                     &dependency_configuration,
@@ -1915,11 +1993,17 @@ fn resolve_url_requirements(
 }
 
 struct BuildSystemVenvBuilder<'a> {
-    interpreter: Cow<'a, Interpreter>,
+    interpreter: &'a Interpreter,
     repository: &'a Repository<'a>,
     zip_options: &'a ZipOptions,
     dependency_configuration: &'a DependencyConfiguration,
     include_system_site_packages: bool,
+}
+
+impl<'a> BuildSystemVenvBuilder<'a> {
+    fn wont_build_editables_for_prefix_installs() -> anyhow::Result<Self> {
+        bail!("Editable installs are not supported for `--prefix` wheels.")
+    }
 }
 
 impl<'a> VenvBuilder for BuildSystemVenvBuilder<'a> {
@@ -1929,12 +2013,10 @@ impl<'a> VenvBuilder for BuildSystemVenvBuilder<'a> {
         venv_dir: PathBuf,
         requirements: &[Requirement<Url>],
     ) -> anyhow::Result<Virtualenv<'_>> {
-        let platform_interpreters = PlatformInterpreters::new(None)?;
         let (_, fingerprinted_wheels) = resolve_wheel_files(
             Some(self.repository),
             self.include_system_site_packages,
-            &[Platform::Interpreter(self.interpreter.clone())],
-            &platform_interpreters,
+            &[Platform::Interpreter(Cow::Borrowed(self.interpreter))],
             requirements,
             self.zip_options,
             self.dependency_configuration,
@@ -1945,7 +2027,7 @@ impl<'a> VenvBuilder for BuildSystemVenvBuilder<'a> {
         let linker = PythonProxyLinker(&proxy_source);
         let mut scripts = Scripts::Embedded;
         let venv = Virtualenv::create(
-            self.interpreter.clone(),
+            Cow::Borrowed(self.interpreter),
             Cow::Owned(venv_dir),
             linker,
             &mut scripts,
@@ -2237,7 +2319,7 @@ fn resolve_project(
     };
 
     let venv_builder = BuildSystemVenvBuilder {
-        interpreter: Cow::Borrowed(interpreter),
+        interpreter,
         repository,
         zip_options,
         dependency_configuration,
@@ -2419,7 +2501,6 @@ fn resolve_wheel_files<'a>(
     repository: Option<&'a Repository<'a>>,
     include_system_site_packages: bool,
     platforms: &'a [Platform<'a>],
-    platform_interpreters: &PlatformInterpreters,
     requirements: &[Requirement<Url>],
     zip_options: &ZipOptions,
     dependency_configuration: &DependencyConfiguration,
@@ -2448,7 +2529,6 @@ fn resolve_wheel_files<'a>(
                 include_system_site_packages,
                 installed_wheels,
                 platforms,
-                platform_interpreters,
                 zip_options,
                 requirements,
                 dependency_configuration,
@@ -2456,18 +2536,15 @@ fn resolve_wheel_files<'a>(
             )?;
             Ok((preferred_python, wheels))
         }
-        Some(Repository::Wheels(wheel_files)) => {
-            let wheels = resolve_wheels_from_files(
-                wheel_files,
+        Some(Repository::Wheels(wheels)) => {
+            let fingerprinted_wheels = resolve_wheels_from_pool(
+                wheels,
                 platforms,
+                zip_options,
                 requirements,
                 dependency_configuration,
                 ignore_errors,
             )?;
-            let fingerprinted_wheels = wheels
-                .into_par_iter()
-                .map(|wheel| cache_wheel(wheel, zip_options))
-                .collect::<anyhow::Result<Vec<_>>>()?;
             Ok((None, fingerprinted_wheels))
         }
         None => {
@@ -2552,50 +2629,12 @@ impl<'a> MetadataReader for SitePackages<'a> {
     }
 }
 
-struct PlatformInterpreters(SearchPath);
-
-impl PlatformInterpreters {
-    fn new(search_path: Option<&SearchPath>) -> anyhow::Result<Self> {
-        let search_path = if let Some(search_path) = search_path {
-            search_path.clone()
-        } else {
-            SearchPath::from_env()?
-        };
-        Ok(Self(search_path))
-    }
-
-    fn find_compatible_interpreter(
-        &self,
-        platform_details: &PlatformDetails,
-    ) -> anyhow::Result<Interpreter> {
-        // TODO: Cache these.
-        let ics = InterpreterConstraints::from(InterpreterConstraint::matching_platform(
-            platform_details,
-            VersionSpecificity::MajorMinor,
-        )?);
-        for path in ics.iter_possibly_compatible_python_exes(
-            SelectionStrategy::Newest,
-            self.0.clone(),
-            false,
-        )? {
-            let identification_script = IdentifyInterpreter::read(&mut Scripts::Embedded)?;
-            if let Ok(interpreter) = Interpreter::load(&path, &identification_script)
-                && interpreter.can_build_for(platform_details)
-            {
-                return Ok(interpreter);
-            }
-        }
-        bail!("Failed to find an interpreter matching {platform_details}.")
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn resolve_wheels_from_installed<'a>(
     repository: &Repository,
     include_system_site_packages: bool,
     installed_wheels_repos: &'a [InstalledWheels<'a>],
     platforms: impl AsRef<[Platform<'a>]>,
-    platform_interpreters: &PlatformInterpreters,
     zip_options: &ZipOptions,
     requirements: &[Requirement<Url>],
     dependency_configuration: &DependencyConfiguration,
@@ -2725,38 +2764,19 @@ fn resolve_wheels_from_installed<'a>(
     }
 
     let mut wheel_paths = IndexSet::new();
-    for (platform, (repo, installed_wheels)) in wheels {
+    for (_platform, (repo, installed_wheels)) in wheels {
         match repo {
             InstalledWheels::PrefixInstall(prefix_install) => {
-                let install_paths = prefix_install.borrow_install_paths();
                 wheel_paths.append(
                     &mut installed_wheels
                         .into_par_iter()
                         .map(|installed_wheel| {
-                            pack_wheel(installed_wheel, install_paths, zip_options, || {
-                                match platform {
-                                    Platform::Details(platform_details) => {
-                                        let interpreter = platform_interpreters
-                                            .find_compatible_interpreter(platform_details)?;
-                                        Ok(BuildSystemVenvBuilder {
-                                            interpreter: Cow::Owned(interpreter),
-                                            repository,
-                                            zip_options,
-                                            dependency_configuration,
-                                            include_system_site_packages,
-                                        })
-                                    }
-                                    Platform::Interpreter(interpreter) => {
-                                        Ok(BuildSystemVenvBuilder {
-                                            interpreter: interpreter.clone(),
-                                            repository,
-                                            zip_options,
-                                            dependency_configuration,
-                                            include_system_site_packages,
-                                        })
-                                    }
-                                }
-                            })
+                            pack_wheel(
+                                installed_wheel,
+                                &prefix_install.install_paths,
+                                zip_options,
+                                BuildSystemVenvBuilder::wont_build_editables_for_prefix_installs,
+                            )
                         })
                         .collect::<anyhow::Result<IndexSet<_>>>()?,
                 );
@@ -2769,7 +2789,7 @@ fn resolve_wheels_from_installed<'a>(
                         .map(|installed_wheel| {
                             pack_wheel(installed_wheel, &install_paths, zip_options, || {
                                 Ok(BuildSystemVenvBuilder {
-                                    interpreter: Cow::Borrowed(&venv.interpreter),
+                                    interpreter: &venv.interpreter,
                                     repository,
                                     zip_options,
                                     dependency_configuration,
@@ -2976,13 +2996,14 @@ fn inventory_installed_wheels<'a>(
     ))
 }
 
-fn resolve_wheels_from_files<'a>(
-    wheel_files: &'a [impl AsRef<Path>],
+fn resolve_wheels_from_pool<'a>(
+    wheels: &'a [Wheel],
     platforms: &'a [Platform<'a>],
+    zip_options: &ZipOptions,
     requirements: &[Requirement<Url>],
     dependency_configuration: &DependencyConfiguration,
     ignore_errors: bool,
-) -> anyhow::Result<Vec<&'a Path>> {
+) -> anyhow::Result<Vec<FingerprintedWheel>> {
     if platforms.is_empty() {
         if !requirements.is_empty() {
             struct Requirements<'a>(&'a [Requirement<Url>]);
@@ -3007,56 +3028,56 @@ fn resolve_wheels_from_files<'a>(
             }
             bail!("{}", Requirements(requirements))
         }
-        return Ok(wheel_files.iter().map(AsRef::as_ref).collect());
+        return wheels
+            .iter()
+            .map(|wheel| wheel.fingerprinted(zip_options))
+            .collect::<anyhow::Result<Vec<_>>>();
     }
 
-    let file_names = file_names(wheel_files.iter().map(AsRef::as_ref))?;
-    let mut wheel_paths_by_file_name: IndexMap<&str, &Path> =
-        IndexMap::with_capacity(wheel_files.len());
-    for (file_name, path) in file_names.iter().zip(wheel_files) {
-        wheel_paths_by_file_name.insert(file_name, path.as_ref());
+    let file_names = wheels
+        .iter()
+        .map(Wheel::file_name)
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let mut wheels_by_file_name: IndexMap<&str, &Wheel> = IndexMap::with_capacity(wheels.len());
+    for (file_name, wheel) in file_names.iter().zip(wheels) {
+        wheels_by_file_name.insert(file_name, wheel);
     }
-    let wheel_repository = Wheels::new(wheel_paths_by_file_name)?;
+    let wheel_repository = Wheels::new(wheels_by_file_name)?;
     let mut resolved_file_names: IndexSet<&str> = IndexSet::with_capacity(file_names.len());
     for platform in platforms {
+        let wheel_files = file_names
+            .iter()
+            .map(|file_name| WheelFile::parse_file_name(file_name))
+            .collect::<anyhow::Result<Vec<_>>>()?;
         let resolved_wheels = match platform {
-            Platform::Details(platform) => {
-                let wheel_files = file_names
-                    .iter()
-                    .map(|file_name| WheelFile::parse_file_name(file_name))
-                    .collect::<anyhow::Result<Vec<_>>>()?;
-                resolve_wheels(
-                    "specified set of wheels",
-                    platform,
-                    requirements,
-                    wheel_files,
-                    &wheel_repository,
-                    dependency_configuration,
-                    None,
-                    ignore_errors,
-                )?
-            }
-            Platform::Interpreter(interpreter) => {
-                let wheel_files = file_names
-                    .iter()
-                    .map(|file_name| WheelFile::parse_file_name(file_name))
-                    .collect::<anyhow::Result<Vec<_>>>()?;
-                resolve_wheels(
-                    "specified set of wheels",
-                    interpreter.as_ref(),
-                    requirements,
-                    wheel_files,
-                    &wheel_repository,
-                    dependency_configuration,
-                    None,
-                    ignore_errors,
-                )?
-            }
+            Platform::Details(platform) => resolve_wheels(
+                "specified set of wheels",
+                platform,
+                requirements,
+                wheel_files,
+                &wheel_repository,
+                dependency_configuration,
+                None,
+                ignore_errors,
+            )?,
+            Platform::Interpreter(interpreter) => resolve_wheels(
+                "specified set of wheels",
+                interpreter.as_ref(),
+                requirements,
+                wheel_files,
+                &wheel_repository,
+                dependency_configuration,
+                None,
+                ignore_errors,
+            )?,
         };
         resolved_file_names.extend(resolved_wheels.keys());
     }
     let wheel_paths = wheel_repository.select(resolved_file_names.into_iter())?;
-    Ok(wheel_paths)
+    wheel_paths
+        .into_iter()
+        .map(|wheel| wheel.fingerprinted(zip_options))
+        .collect::<anyhow::Result<Vec<_>>>()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3143,42 +3164,28 @@ fn build_pex(
     }
 }
 
-fn file_names<'a>(paths: impl ExactSizeIterator<Item = &'a Path>) -> anyhow::Result<Vec<&'a str>> {
-    let mut file_names = Vec::with_capacity(paths.len());
-    for path in paths {
-        let file_name = path
-            .file_name()
-            .and_then(|file_name| file_name.to_str())
-            .ok_or_else(|| {
-                anyhow!(
-                    "Invalid path {path}: file name is not UTF-8.",
-                    path = path.display()
-                )
-            })?;
-        file_names.push(file_name);
-    }
-    Ok(file_names)
-}
-
 struct Wheels<'a> {
-    wheel_files: IndexMap<&'a str, &'a Path>,
+    wheels: IndexMap<&'a str, &'a Wheel>,
     wheel_zips: IndexMap<&'a Path, Arc<ZipArchiveMetadata>>,
 }
 
 impl<'a> Wheels<'a> {
-    fn new(wheel_files: IndexMap<&'a str, &'a Path>) -> anyhow::Result<Self> {
+    fn new(wheel_files: IndexMap<&'a str, &'a Wheel>) -> anyhow::Result<Self> {
         let wheel_zips = wheel_files
             .values()
+            .filter_map(|wheel| match wheel {
+                Wheel::File(path) => Some(path),
+                Wheel::Installed(_) => None,
+            })
             .collect::<Vec<_>>()
             .into_par_iter()
-            .copied()
             .map(|path| {
                 let zip = ZipArchive::new(File::open(path)?)?;
-                Ok((path, zip.metadata()))
+                Ok((path.as_path(), zip.metadata()))
             })
             .collect::<anyhow::Result<IndexMap<_, _>>>()?;
         Ok(Self {
-            wheel_files,
+            wheels: wheel_files,
             wheel_zips,
         })
     }
@@ -3186,48 +3193,53 @@ impl<'a> Wheels<'a> {
     fn select(
         mut self,
         file_names: impl ExactSizeIterator<Item = &'a str>,
-    ) -> anyhow::Result<Vec<&'a Path>> {
-        let mut paths = Vec::with_capacity(file_names.len());
+    ) -> anyhow::Result<Vec<&'a Wheel>> {
+        let mut wheels = Vec::with_capacity(file_names.len());
         for file_name in file_names {
-            paths.push(
-                self.wheel_files
+            wheels.push(
+                self.wheels
                     .shift_remove(file_name)
                     .ok_or_else(|| anyhow!("The collected wheels do not include {file_name}."))?,
             )
         }
-        Ok(paths)
+        Ok(wheels)
     }
 
-    fn wheel_zip(
-        &self,
-        wheel_file: &WheelFile,
-    ) -> anyhow::Result<(&Path, ZipArchive<impl Read + Seek>)> {
-        let path = self.wheel_files.get(wheel_file.file_name).ok_or_else(|| {
-            anyhow!(
-                "The collected wheels do not include {file_name}.",
-                file_name = wheel_file.file_name
-            )
-        })?;
+    fn wheel(&self, file_name: &str) -> anyhow::Result<&'a Wheel> {
+        self.wheels
+            .get(file_name)
+            .copied()
+            .ok_or_else(|| anyhow!("The collected wheels do not include {file_name}."))
+    }
+
+    fn wheel_zip(&self, path: &Path) -> anyhow::Result<ZipArchive<File>> {
         let zip_metadata = self
             .wheel_zips
             .get(path)
             .expect("We mapped all wheel paths to zip metadata in our constructor.");
-        Ok((path, unsafe {
-            ZipArchive::unsafe_new_with_metadata(File::open(path)?, zip_metadata.clone())
-        }))
+        Ok(
+            unsafe {
+                ZipArchive::unsafe_new_with_metadata(File::open(path)?, zip_metadata.clone())
+            },
+        )
     }
 }
 
 impl<'a> MetadataReader for Wheels<'a> {
     fn locate_dirs(&self, wheel_file: &WheelFile) -> anyhow::Result<MetadataDirs> {
-        let (path, wheel_zip) = self.wheel_zip(wheel_file)?;
-        MetadataDirs::locate_in_zip(
-            &wheel_zip,
-            path.display(),
-            None,
-            &wheel_file.project_name,
-            &wheel_file.version,
-        )
+        match self.wheel(wheel_file.file_name)? {
+            Wheel::File(path) => {
+                let wheel_zip = self.wheel_zip(path)?;
+                MetadataDirs::locate_in_zip(
+                    &wheel_zip,
+                    path.display(),
+                    None,
+                    &wheel_file.project_name,
+                    &wheel_file.version,
+                )
+            }
+            Wheel::Installed(installed) => Ok(installed.wheel.metadata_dirs()),
+        }
     }
 
     fn read(
@@ -3236,11 +3248,21 @@ impl<'a> MetadataReader for Wheels<'a> {
         wheel_file: &WheelFile,
         file_name: &str,
     ) -> anyhow::Result<String> {
-        let (_, mut zip) = self.wheel_zip(wheel_file)?;
         let dist_info_dir = metadata_dirs.dist_info_dir();
-        Ok(io::read_to_string(
-            zip.by_name_ex(&format!("{dist_info_dir}/{file_name}"))?,
-        )?)
+        match self.wheel(wheel_file.file_name)? {
+            Wheel::File(path) => {
+                let mut zip = self.wheel_zip(path)?;
+                Ok(io::read_to_string(
+                    zip.by_name_ex(&format!("{dist_info_dir}/{file_name}"))?,
+                )?)
+            }
+            Wheel::Installed(installed) => Ok(fs::read_to_string(
+                installed
+                    .site_packages()
+                    .join(dist_info_dir.as_path())
+                    .join(file_name),
+            )?),
+        }
     }
 }
 
@@ -3258,8 +3280,9 @@ fn create_pex(
     entry_point: Option<PexEntryPoint>,
     sources: Sources,
 ) -> anyhow::Result<()> {
-    let wheel_files = file_names(wheels.iter().map(|wheel| wheel.path.as_path()))?
-        .into_iter()
+    let wheel_files = wheels
+        .iter()
+        .map(|wheel| wheel.file_name.as_str())
         .map(WheelFile::parse_file_name)
         .collect::<anyhow::Result<Vec<_>>>()?;
     let required_targets = RequiredTargets::for_wheel_files(subject, wheel_files.iter())?;
