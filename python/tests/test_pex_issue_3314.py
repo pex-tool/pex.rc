@@ -86,6 +86,7 @@ def tests_py_exe(tmpdir):
                 json.dump(
                     {
                         "RUNFILES_DIR": os.environ["RUNFILES_DIR"],
+                        "RUNFILES_MANIFEST_FILE": os.environ.get("RUNFILES_MANIFEST_FILE"),
                         "tests.py-dir": os.path.dirname(__file__),
                         "_main": pkgutil.get_data("main_pkg", "res").decode("utf-8"),
                         "_main/src": pkgutil.get_data("main_src_pkg", "res").decode("utf-8"),
@@ -116,6 +117,8 @@ def build_args(
         "--bind-resource-path",
         "RUNFILES_DIR=.rules_py_marker_file/..",
         "--inject-env",
+        "=RUNFILES_MANIFEST_FILE=",
+        "--inject-env",
         (
             "PEX_EXTRA_SYS_PATH="
             "{{pex.env.RUNFILES_DIR}}{sep}_main"
@@ -130,9 +133,11 @@ def build_args(
 def assert_pex_output(pex):
     # type: (str) -> None
 
-    data = json.loads(subprocess.check_output(args=[sys.executable, pex]))
+    env = dict(os.environ, RUNFILES_MANIFEST_FILE="Jake", RUNFILES_DIR="Jane")
+    data = json.loads(subprocess.check_output(args=[sys.executable, pex], env=env))
     assert "1/137" == data.pop("_main")
     assert "42" == data.pop("_main/src")
+    assert "" == data.pop("RUNFILES_MANIFEST_FILE")
     assert data.pop("tests.py-dir") == data.pop("RUNFILES_DIR")
     assert not data
 
@@ -172,3 +177,96 @@ def test_inject(
         injected_pex
     )
     assert_pex_output(injected_pex)
+
+
+def test_build_from_prefix_repo(tmpdir):
+    # type: (Any) -> None
+
+    prefix = os.path.join(str(tmpdir), "prefix")
+    subprocess.check_call(
+        args=[
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            sys.executable,
+            "--prefix",
+            prefix,
+            "cowsay",
+            "psutil",
+        ]
+    )
+
+    assert b"| psutil.Process(" in subprocess.check_output(
+        args=[
+            pexrc(),
+            "-X",
+            "build",
+            "--prefix",
+            prefix,
+            "--target",
+            sys.executable,
+            "--",
+            "-c",
+            "import cowsay, psutil; cowsay.tux(str(psutil.Process()))",
+        ]
+    )
+
+
+def test_build_from_individual_prefix_wheels(tmpdir):
+    # type: (Any) -> None
+
+    psutil = os.path.join(str(tmpdir), "psutil")
+    subprocess.check_call(
+        args=["uv", "pip", "install", "--python", sys.executable, "--prefix", psutil, "psutil"]
+    )
+
+    wheels = os.path.join(str(tmpdir), "wheels")
+    subprocess.check_call(
+        args=[
+            "uvx",
+            "--python",
+            sys.executable,
+            "pip",
+            "wheel",
+            "-w",
+            wheels,
+            "ansicolors",
+            "cowsay",
+        ]
+    )
+
+    assert b"| psutil.Process(" in subprocess.check_output(
+        args=[
+            pexrc(),
+            "-X",
+            "build",
+            "--wheel",
+            psutil,
+            "--wheels",
+            wheels,
+            "--target",
+            sys.executable,
+            "psutil",
+            "cowsay",
+            "--",
+            "-c",
+            dedent(
+                """\
+                import sys
+
+                try:
+                    import colors
+                    sys.exit(colors.red("Should not have included ansicolors wheel."))
+                except ImportError:
+                    pass
+
+                import cowsay
+                import psutil
+
+
+                cowsay.tux(str(psutil.Process()))
+                """
+            ),
+        ]
+    )

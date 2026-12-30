@@ -374,7 +374,12 @@ def boot(
     replacements = Namespace(env=Namespace(os.environ, safe=True))
 
     for name, value in inject_env:
-        if name.startswith("="):
+        # N.B.: Old Pex does not support the leading `=` syntax for env var replacement and records
+        # --inject-env =X=Y as {"": "X=Y"} in PEX-INFO. We correct for that here.
+        if not name:
+            name, _, value = value.partition("=")
+            os.environ[name] = value.format(pex=replacements)
+        elif name.startswith("="):
             os.environ[name[1:]] = value.format(pex=replacements)
         else:
             os.environ.setdefault(name, value.format(pex=replacements))
