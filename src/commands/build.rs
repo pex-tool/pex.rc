@@ -123,12 +123,12 @@ impl PrefixInstall {
     }
 }
 
-enum InstalledWheels<'a> {
+enum WheelRepo<'a> {
     PrefixInstall(PrefixInstall),
     Virtualenv(Virtualenv<'a>),
 }
 
-impl<'a> InstalledWheels<'a> {
+impl<'a> WheelRepo<'a> {
     fn from_prefix(prefix: PathBuf) -> anyhow::Result<Self> {
         Ok(
             if let Ok(venv) = Virtualenv::load(&prefix, &mut Scripts::Embedded) {
@@ -141,8 +141,8 @@ impl<'a> InstalledWheels<'a> {
 
     fn platform(&self) -> Option<Platform<'_>> {
         match self {
-            InstalledWheels::PrefixInstall(_) => None,
-            InstalledWheels::Virtualenv(venv) => {
+            WheelRepo::PrefixInstall(_) => None,
+            WheelRepo::Virtualenv(venv) => {
                 Some(Platform::Interpreter(Cow::Borrowed(&venv.interpreter)))
             }
         }
@@ -150,21 +150,21 @@ impl<'a> InstalledWheels<'a> {
 
     fn site_packages(&self) -> Cow<'_, Path> {
         match self {
-            InstalledWheels::PrefixInstall(prefix_install) => {
+            WheelRepo::PrefixInstall(prefix_install) => {
                 Cow::Borrowed(prefix_install.site_packages())
             }
-            InstalledWheels::Virtualenv(venv) => Cow::Owned(venv.site_packages()),
+            WheelRepo::Virtualenv(venv) => Cow::Owned(venv.site_packages()),
         }
     }
 }
 
-impl<'a> Display for InstalledWheels<'a> {
+impl<'a> Display for WheelRepo<'a> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            InstalledWheels::PrefixInstall(prefix_install) => {
+            WheelRepo::PrefixInstall(prefix_install) => {
                 write!(f, "prefix install at {}", prefix_install.prefix.display())
             }
-            InstalledWheels::Virtualenv(venv) => {
+            WheelRepo::Virtualenv(venv) => {
                 write!(f, "venv at {}", venv.interpreter.details.prefix.display())
             }
         }
@@ -226,14 +226,14 @@ impl Wheel {
 }
 
 enum Repository<'a> {
-    InstalledWheels(Vec<InstalledWheels<'a>>),
+    WheelRepos(Vec<WheelRepo<'a>>),
     Wheels(Vec<Wheel>),
 }
 
 impl<'a> Display for Repository<'a> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Repository::InstalledWheels(installed_wheels) => match installed_wheels.as_slice() {
+            Repository::WheelRepos(installed_wheels) => match installed_wheels.as_slice() {
                 [installed_wheels_repo] => write!(f, "{}", installed_wheels_repo),
                 installed_wheels_repos => write!(
                     f,
@@ -254,11 +254,11 @@ impl<'a> Display for Repository<'a> {
 }
 
 impl<'a> Repository<'a> {
-    fn installed_wheels(prefixes: Vec<PathBuf>) -> anyhow::Result<Self> {
-        Ok(Self::InstalledWheels(
+    fn wheel_repos(prefixes: Vec<PathBuf>) -> anyhow::Result<Self> {
+        Ok(Self::WheelRepos(
             prefixes
                 .into_par_iter()
-                .map(InstalledWheels::from_prefix)
+                .map(WheelRepo::from_prefix)
                 .collect::<anyhow::Result<Vec<_>>>()?,
         ))
     }
@@ -307,9 +307,7 @@ impl<'a> Repository<'a> {
 
     fn ambient() -> anyhow::Result<Option<Self>> {
         Ok(if let Ok(venv) = venv::discover(&mut Scripts::Embedded) {
-            Some(Self::InstalledWheels(vec![InstalledWheels::Virtualenv(
-                venv,
-            )]))
+            Some(Self::WheelRepos(vec![WheelRepo::Virtualenv(venv)]))
         } else {
             None
         })
@@ -1171,7 +1169,7 @@ pub struct Build {
         conflicts_with = "wheels",
         verbatim_doc_comment
     )]
-    installed_wheels: Vec<PathBuf>,
+    wheel_repos: Vec<PathBuf>,
 
     /// Wheels (or directories containing wheels) to include in the PEX.
     ///
@@ -1183,7 +1181,7 @@ pub struct Build {
         visible_alias = "wheel",
         value_name = "PATH",
         help_heading = "Contents",
-        conflicts_with = "installed_wheels",
+        conflicts_with = "wheel_repos",
         verbatim_doc_comment
     )]
     wheels: Vec<PathBuf>,
@@ -1466,12 +1464,12 @@ impl Build {
             );
         }
         assert!(
-            self.installed_wheels.is_empty() || self.wheels.is_empty(),
-            "We should never get here by arrangement of a mutex condition between venvs and wheels \
-            via clap `conflicts_with`."
+            self.wheel_repos.is_empty() || self.wheels.is_empty(),
+            "We should never get here by arrangement of a mutex condition between `wheel_repos` \
+            and `wheels` via clap `conflicts_with`."
         );
-        let repository = if !self.installed_wheels.is_empty() {
-            Some(Repository::installed_wheels(self.installed_wheels)?)
+        let repository = if !self.wheel_repos.is_empty() {
+            Some(Repository::wheel_repos(self.wheel_repos)?)
         } else if !self.wheels.is_empty() {
             Some(Repository::wheels(self.wheels)?)
         } else if let Some(repo) = Repository::ambient()? {
@@ -1839,9 +1837,9 @@ fn resolve_url_requirements(
             }
         }
     }
-    if let Repository::InstalledWheels(installed_wheels) = repository {
+    if let Repository::WheelRepos(installed_wheels) = repository {
         for installed_wheels_repo in installed_wheels {
-            if let InstalledWheels::Virtualenv(venv) = installed_wheels_repo {
+            if let WheelRepo::Virtualenv(venv) = installed_wheels_repo {
                 interpreters.insert(Cow::Borrowed(&venv.interpreter));
             }
         }
@@ -2507,7 +2505,7 @@ fn resolve_wheel_files<'a>(
     ignore_errors: bool,
 ) -> anyhow::Result<(Option<&'a Interpreter>, Vec<FingerprintedWheel>)> {
     match repository {
-        Some(repository @ Repository::InstalledWheels(installed_wheels)) => {
+        Some(repository @ Repository::WheelRepos(installed_wheels)) => {
             let platforms = if platforms.is_empty() {
                 let repo_platforms = installed_wheels
                     .iter()
@@ -2633,7 +2631,7 @@ impl<'a> MetadataReader for SitePackages<'a> {
 fn resolve_wheels_from_installed<'a>(
     repository: &Repository,
     include_system_site_packages: bool,
-    installed_wheels_repos: &'a [InstalledWheels<'a>],
+    installed_wheels_repos: &'a [WheelRepo<'a>],
     platforms: impl AsRef<[Platform<'a>]>,
     zip_options: &ZipOptions,
     requirements: &[Requirement<Url>],
@@ -2713,8 +2711,8 @@ fn resolve_wheels_from_installed<'a>(
                         preferred_python = installed_wheels_by_site_packages_dir
                             .get(&site_packages.0)
                             .and_then(|installed_wheels| match installed_wheels {
-                                InstalledWheels::PrefixInstall(_) => None,
-                                InstalledWheels::Virtualenv(venv) => Some(&venv.interpreter),
+                                WheelRepo::PrefixInstall(_) => None,
+                                WheelRepo::Virtualenv(venv) => Some(&venv.interpreter),
                             });
                     }
                     errors_by_platform.shift_remove(platform);
@@ -2766,7 +2764,7 @@ fn resolve_wheels_from_installed<'a>(
     let mut wheel_paths = IndexSet::new();
     for (_platform, (repo, installed_wheels)) in wheels {
         match repo {
-            InstalledWheels::PrefixInstall(prefix_install) => {
+            WheelRepo::PrefixInstall(prefix_install) => {
                 wheel_paths.append(
                     &mut installed_wheels
                         .into_par_iter()
@@ -2781,7 +2779,7 @@ fn resolve_wheels_from_installed<'a>(
                         .collect::<anyhow::Result<IndexSet<_>>>()?,
                 );
             }
-            InstalledWheels::Virtualenv(venv) => {
+            WheelRepo::Virtualenv(venv) => {
                 let install_paths = InstallPaths::for_venv(venv)?;
                 wheel_paths.append(
                     &mut installed_wheels
@@ -2974,8 +2972,8 @@ type InstalledWheelsRepository<'a> = (String, IndexMap<String, InstalledWheel>, 
 
 #[instrument(level = "debug", skip_all, fields(installed_wheels = %installed_wheels))]
 fn inventory_installed_wheels<'a>(
-    installed_wheels: &'a InstalledWheels<'a>,
-) -> anyhow::Result<(&'a InstalledWheels<'a>, InstalledWheelsRepository<'a>)> {
+    installed_wheels: &'a WheelRepo<'a>,
+) -> anyhow::Result<(&'a WheelRepo<'a>, InstalledWheelsRepository<'a>)> {
     let installed_wheels_by_file_name =
         collect_installed_wheels(installed_wheels.site_packages().as_ref())?
             .into_iter()
