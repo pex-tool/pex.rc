@@ -1,7 +1,6 @@
 // Copyright 2026 Pex project contributors.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::borrow::Cow;
 use std::io::{BufReader, Seek, Write};
 use std::path::PathBuf;
 use std::{cmp, fs};
@@ -47,25 +46,24 @@ impl Extract {
 
         let options = self.zip_args.into_zip_options();
         let path = source::to_path(self.source, Some(&self.dest_dir))?;
-        let wheels =
-            if let Ok(venv) = Virtualenv::load(Cow::Borrowed(&path), &mut Scripts::Embedded) {
-                let install_paths = InstallPaths::for_venv(&venv)?;
-                collect_installed_wheels(&venv)?
-                    .into_par_iter()
-                    .map(|installed_wheel| {
-                        fs::create_dir_all(&self.dest_dir)?;
-                        let dest_whl_path = self.dest_dir.join(installed_wheel.file_name()?);
-                        let mut whl_file = File::create(&dest_whl_path)?;
-                        installed_wheel.pack(&install_paths, &options, &mut whl_file)?;
-                        whl_file.flush()?;
-                        whl_file.rewind()?;
-                        Ok(File::open(dest_whl_path)?)
-                    })
-                    .collect::<anyhow::Result<Vec<_>>>()?
-            } else {
-                let pex = Pex::load(&path)?;
-                repackage_wheels(&pex, &options, &self.dest_dir)?
-            };
+        let wheels = if let Ok(venv) = Virtualenv::load(&path, &mut Scripts::Embedded) {
+            let install_paths = InstallPaths::for_venv(&venv)?;
+            collect_installed_wheels(&venv.site_packages())?
+                .into_par_iter()
+                .map(|installed_wheel| {
+                    fs::create_dir_all(&self.dest_dir)?;
+                    let dest_whl_path = self.dest_dir.join(installed_wheel.file_name()?);
+                    let mut whl_file = File::create(&dest_whl_path)?;
+                    installed_wheel.pack(&install_paths, &options, &mut whl_file)?;
+                    whl_file.flush()?;
+                    whl_file.rewind()?;
+                    Ok(File::open(dest_whl_path)?)
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?
+        } else {
+            let pex = Pex::load(&path)?;
+            repackage_wheels(&pex, &options, &self.dest_dir)?
+        };
         to_dir(wheels)
     }
 }

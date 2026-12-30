@@ -576,7 +576,7 @@ fn reify_script(
     perms: Option<Perms>,
     size: u64,
 ) -> anyhow::Result<()> {
-    if let Some(python_script) = PythonScript::detect(src, size, python_version)? {
+    if let Some(python_script) = PythonScript::detect(src, size, Some(python_version.into()))? {
         let reified_script = python_script.reified_contents(shebang_interpreter, src)?;
         write_script(
             proxy_source,

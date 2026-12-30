@@ -4,7 +4,6 @@
 #![deny(clippy::all)]
 #![feature(exit_status_error)]
 
-use std::borrow::Cow;
 use std::fmt::Display;
 use std::io::Cursor;
 use std::ops::Deref;
@@ -90,7 +89,7 @@ fn ensure_venv<'a>(
         venv_interpreter.store()?;
         Virtualenv::enclosing(venv_interpreter)
     } else {
-        Virtualenv::load(Cow::Owned(venv_dir), scripts)
+        Virtualenv::load(&venv_dir, scripts)
     }
 }
 

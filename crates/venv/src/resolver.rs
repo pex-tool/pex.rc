@@ -9,14 +9,15 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::io::{Seek, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context, anyhow, bail};
 use cache::{DigestingReader, default_digest};
 use fs_err as fs;
 use fs_err::File;
 use platform::PosixPath;
-use python_platform::PythonVersion;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
+use regex::Regex;
 use repackage::original_wheel_info::{OriginalWheelInfo, ZipFileName};
 use serde::Deserialize;
 use tracing::instrument;
@@ -25,26 +26,156 @@ use wheel::{EntryPoints, MetadataDirs, Record, Tag, WHEEL, WheelDir, record};
 use zip_ext::{FileOptions, PathOptions, ZipOptions, ZipWriterExt};
 
 use crate::Virtualenv;
-use crate::script::PythonScript;
+use crate::script::{PythonScript, PythonVersion};
 
-pub struct InstallPaths<'a> {
-    python_version: PythonVersion,
-    data: Cow<'a, Path>,
-    headers_base: Cow<'a, Path>,
-    platlib: Cow<'a, Path>,
-    purelib: Cow<'a, Path>,
-    scripts: Cow<'a, Path>,
+#[derive(Clone)]
+pub struct InstallPaths {
+    python_version: Option<PythonVersion>,
+    data: PathBuf,
+    headers_base: PathBuf,
+    platlib: Option<PathBuf>,
+    pub purelib: PathBuf,
+    scripts: PathBuf,
 }
 
-impl<'a> InstallPaths<'a> {
-    pub fn for_venv(venv: &'a Virtualenv<'a>) -> anyhow::Result<Self> {
+static PYTHON_VERSION_DIR_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^python(?<major>\d)\.(?<minor>\d+)$").expect("This is a known good regex.")
+});
+
+impl InstallPaths {
+    #[cfg(unix)]
+    pub fn for_prefix(prefix: &Path) -> anyhow::Result<Self> {
+        match Self::posix_prefix(prefix) {
+            Ok(install_paths) => Ok(install_paths),
+            Err(posix_err) => match Self::nt_prefix(prefix) {
+                Ok(install_paths) => Ok(install_paths),
+                Err(nt_err) => bail!(
+                    "Failed to detect either a posix prefix layout or an nt prefix layout:\n\
+                    - {posix_err}\n\
+                    - {nt_err}"
+                ),
+            },
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn for_prefix(prefix: &Path) -> anyhow::Result<Self> {
+        match Self::nt_prefix(prefix) {
+            Ok(install_paths) => Ok(install_paths),
+            Err(nt_err) => match Self::posix_prefix(prefix) {
+                Ok(install_paths) => Ok(install_paths),
+                Err(posix_err) => bail!(
+                    "Failed to detect either an nt prefix layout or a posix prefix layout:\n\
+                    - {nt_err}\n\
+                    - {posix_err}"
+                ),
+            },
+        }
+    }
+
+    // See: https://docs.python.org/3/library/sysconfig.html#posix-prefix
+    fn posix_prefix(prefix: &Path) -> anyhow::Result<Self> {
+        let lib_dir = prefix.join("lib");
+        if !lib_dir.is_dir() {
+            bail!(
+                "The path {prefix} does not point to an posix prefix install.",
+                prefix = prefix.display()
+            )
+        }
+        let mut purelib_candidates = vec![];
+        for entry in lib_dir.read_dir()? {
+            let entry_path = entry?.path();
+            if entry_path.is_dir()
+                && let Some(file_name) = entry_path.file_name()
+                && let Some(file_name) = file_name.to_str()
+                && let Some(captures) = PYTHON_VERSION_DIR_REGEX.captures(file_name)
+            {
+                let captured_u8 = |name: &str| -> u8 {
+                    captures
+                        .name(name)
+                        .expect("The regex matched")
+                        .as_str()
+                        .parse()
+                        .expect("The regex matched a u8 capture")
+                };
+                let purelib = entry_path.join("site-packages");
+                if purelib.is_dir() {
+                    let major: u8 = captured_u8("major");
+                    let minor: u8 = captured_u8("minor");
+                    purelib_candidates.push((PythonVersion { major, minor }, purelib));
+                }
+            }
+        }
+        if purelib_candidates.is_empty() {
+            bail!(
+                "The path {prefix} does not point to an posix prefix install.\n\
+                There is no lib/pythonX.Y/ dir.",
+                prefix = prefix.display()
+            )
+        }
+        if purelib_candidates.len() > 1 {
+            struct PurelibCandidates(Vec<(PythonVersion, PathBuf)>);
+            impl Display for PurelibCandidates {
+                fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+                    for (index, (_, path)) in self.0.iter().enumerate() {
+                        write!(f, "{idx}. {path}", idx = index + 1, path = path.display())?;
+                    }
+                    Ok(())
+                }
+            }
+            bail!(
+                "The path {prefix} does not point to an posix prefix install.\n\
+                There is more than one lib/pythonX.Y/ dir:\n\
+                {purelib_candidates}",
+                prefix = prefix.display(),
+                purelib_candidates = PurelibCandidates(purelib_candidates)
+            )
+        }
+        let (python_version, purelib) = purelib_candidates
+            .into_iter()
+            .next()
+            .expect("We ensured one entry");
+        let headers_base = prefix.join("include").join(format!(
+            "python{major}.{minor}",
+            major = python_version.major,
+            minor = python_version.minor
+        ));
+        Ok(InstallPaths {
+            python_version: Some(python_version),
+            data: prefix.to_path_buf(),
+            headers_base,
+            platlib: None,
+            purelib,
+            scripts: prefix.join("bin"),
+        })
+    }
+
+    // See: https://docs.python.org/3/library/sysconfig.html#nt
+    fn nt_prefix(prefix: &Path) -> anyhow::Result<Self> {
+        let purelib = prefix.join("Lib").join("site-packages");
+        if !purelib.is_dir() {
+            bail!(
+                "The path {prefix} does not point to an nt prefix install.",
+                prefix = prefix.display()
+            )
+        }
+        Ok(InstallPaths {
+            python_version: None,
+            data: prefix.to_path_buf(),
+            headers_base: prefix.join("Include"),
+            platlib: None,
+            purelib,
+            scripts: prefix.join("Scripts"),
+        })
+    }
+
+    pub fn for_venv(venv: &Virtualenv) -> anyhow::Result<Self> {
         let get_sysconfig_path = |name| {
             venv.interpreter
                 .details
                 .paths
                 .get(name)
-                .map(PathBuf::as_path)
-                .map(Cow::Borrowed)
+                .cloned()
                 .ok_or_else(|| {
                     anyhow!(
                         "The venv at {venv} unexpectedly has no sysconfig path for '{name}'",
@@ -54,13 +185,17 @@ impl<'a> InstallPaths<'a> {
         };
 
         Ok(Self {
-            python_version: venv.interpreter.details.version,
+            python_version: Some(venv.interpreter.details.version.into()),
             data: get_sysconfig_path("data")?,
-            headers_base: Cow::Owned(venv.headers_prefix()),
-            platlib: get_sysconfig_path("platlib")?,
+            headers_base: venv.headers_prefix(),
+            platlib: Some(get_sysconfig_path("platlib")?),
             purelib: get_sysconfig_path("purelib")?,
             scripts: get_sysconfig_path("scripts")?,
         })
+    }
+
+    fn platlib(&self) -> &Path {
+        self.platlib.as_ref().unwrap_or(&self.purelib)
     }
 
     fn headers(&self, project_name: &str) -> PathBuf {
@@ -196,6 +331,10 @@ impl InstalledWheel {
         })
     }
 
+    pub fn metadata_dirs(&self) -> MetadataDirs {
+        self.metadata_dirs.clone()
+    }
+
     pub fn editable(&self) -> Option<&Path> {
         self.editable.as_deref()
     }
@@ -302,7 +441,7 @@ impl InstalledWheel {
         let site_packages_dir = if self.root_is_purelib {
             &install_paths.purelib
         } else {
-            &install_paths.platlib
+            install_paths.platlib()
         };
         let mut record_writer = Record::writer(Vec::new());
 
@@ -392,7 +531,7 @@ impl InstalledWheel {
                     script_path
                 }
                 "headers" => install_paths.headers(&self.project_name).join(components),
-                "platlib" => install_paths.platlib.join(components),
+                "platlib" => install_paths.platlib().join(components),
                 "purelib" => install_paths.purelib.join(components),
                 "data" => install_paths.data.join(components),
                 _ => bail!("Unexpected *.data/ dir path: {zip_file_name}"),
@@ -455,7 +594,8 @@ impl InstalledWheel {
                 installed_path.strip_prefix(install_paths.headers(&self.project_name))
             {
                 data_dir.join("headers").join(headers_rel_path)
-            } else if let Ok(platlib_rel_path) = installed_path.strip_prefix(&install_paths.platlib)
+            } else if let Ok(platlib_rel_path) =
+                installed_path.strip_prefix(install_paths.platlib())
             {
                 data_dir.join("platlib").join(platlib_rel_path)
             } else if let Ok(purelib_rel_path) = installed_path.strip_prefix(&install_paths.purelib)
@@ -503,9 +643,9 @@ impl Display for InstalledWheel {
 }
 
 #[instrument(level = "debug", skip_all)]
-pub fn collect_installed_wheels(venv: &Virtualenv) -> anyhow::Result<Vec<InstalledWheel>> {
+pub fn collect_installed_wheels(site_packages: &Path) -> anyhow::Result<Vec<InstalledWheel>> {
     let mut entries = Vec::with_capacity(1024);
-    for entry in venv.prefix().join(&venv.site_packages_relpath).read_dir()? {
+    for entry in site_packages.read_dir()? {
         if let Ok(entry) = entry
             && let Ok(file_type) = entry.file_type()
             && file_type.is_dir()
@@ -529,11 +669,10 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use fs_err::File;
-    use python_platform::PythonVersion;
     use rstest::rstest;
     use testing::tmp_dir;
 
-    use crate::script::{PythonScript, Shebang};
+    use crate::script::{PythonScript, PythonVersion, Shebang};
 
     fn maybe_detect_python_script(
         chroot: impl AsRef<Path>,
@@ -543,8 +682,15 @@ mod tests {
         fs::write(&script_path, contents).unwrap();
         let mut file = File::open(&script_path).unwrap();
         let size = file.metadata().unwrap().len();
-        let python_script =
-            PythonScript::detect(&mut file, size, PythonVersion::new(3, 14, None)).unwrap();
+        let python_script = PythonScript::detect(
+            &mut file,
+            size,
+            Some(PythonVersion {
+                major: 3,
+                minor: 14,
+            }),
+        )
+        .unwrap();
         python_script.map(|python_script| (file, python_script))
     }
 

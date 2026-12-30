@@ -74,7 +74,11 @@ To find out the interpreter constraints of all Python interpreters on the `$PATH
 
 "#
     )]
-    #[arg(long = "interpreter-constraint", verbatim_doc_comment)]
+    #[arg(
+        long = "interpreter-constraint",
+        alias = "runtime-interpreter-constraint",
+        verbatim_doc_comment
+    )]
     interpreter_constraints: Vec<InterpreterConstraint>,
 
     /// Use this strategy to select between interpreters of differing major or minor version.

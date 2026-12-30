@@ -73,7 +73,7 @@ impl Linker for FileSystemLinker {
 pub struct Virtualenv<'a> {
     pub interpreter: Interpreter,
     pub bin_dir_relpath: &'a str,
-    pub site_packages_relpath: Cow<'a, Path>,
+    site_packages_relpath: Cow<'a, Path>,
 }
 
 impl<'a> Virtualenv<'a> {
@@ -88,11 +88,11 @@ impl<'a> Virtualenv<'a> {
     }
 
     #[instrument(level = "debug", skip_all, fields(path = %path.display()))]
-    pub fn load(path: Cow<'a, Path>, scripts: &mut Scripts) -> anyhow::Result<Self> {
-        let pyvenv_cfg = PyVenvCfg::read(path.as_ref())?;
+    pub fn load(path: &Path, scripts: &mut Scripts) -> anyhow::Result<Self> {
+        let pyvenv_cfg = PyVenvCfg::read(path)?;
         let identification_script = IdentifyInterpreter::read(scripts)?;
         let interpreter = Interpreter::load(
-            &path.as_ref().join(pyvenv_cfg.executable_rel_path),
+            &path.join(pyvenv_cfg.executable_rel_path),
             &identification_script,
         )?;
         Self::enclosing(interpreter)
@@ -183,38 +183,31 @@ impl<'a> Virtualenv<'a> {
     }
 
     pub fn script_path(&self, rel_path: impl AsRef<Path>) -> PathBuf {
-        self.interpreter
-            .details
-            .prefix
+        self.prefix()
             .join(self.bin_dir_relpath)
             .join(rel_path)
             .with_extension(env::consts::EXE_EXTENSION)
     }
 
+    pub fn site_packages(&self) -> PathBuf {
+        self.prefix().join(self.site_packages_relpath.as_ref())
+    }
+
     pub fn site_packages_path(&self, rel_path: impl AsRef<Path>) -> PathBuf {
-        self.interpreter
-            .details
-            .prefix
-            .join(self.site_packages_relpath.as_ref())
-            .join(rel_path)
+        self.site_packages().join(rel_path)
     }
 
     pub fn headers_prefix(&self) -> PathBuf {
-        self.interpreter
-            .details
-            .prefix
-            .join("include")
-            .join("site")
-            .join(format!(
-                "python{major}.{minor}",
-                major = self.interpreter.details.version.major,
-                minor = self.interpreter.details.version.minor
-            ))
+        self.prefix().join("include").join("site").join(format!(
+            "python{major}.{minor}",
+            major = self.interpreter.details.version.major,
+            minor = self.interpreter.details.version.minor
+        ))
     }
 
     pub fn create_additional_pythons(&self) -> anyhow::Result<()> {
         for rel_path in self.interpreter.prefix_rel_paths() {
-            let dest = self.interpreter.details.prefix.join(rel_path.as_ref());
+            let dest = self.prefix().join(rel_path.as_ref());
             if !dest.exists() {
                 symlink_or_link_or_copy(&self.interpreter.details.path, dest, true)?;
             }

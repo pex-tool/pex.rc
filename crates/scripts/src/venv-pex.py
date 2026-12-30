@@ -374,7 +374,10 @@ def boot(
     replacements = Namespace(env=Namespace(os.environ, safe=True))
 
     for name, value in inject_env:
-        os.environ.setdefault(name, value.format(pex=replacements))
+        if name.startswith("="):
+            os.environ[name[1:]] = value.format(pex=replacements)
+        else:
+            os.environ.setdefault(name, value.format(pex=replacements))
 
     extra_sys_path = os.environ.get("PEX_EXTRA_SYS_PATH")
     if extra_sys_path:

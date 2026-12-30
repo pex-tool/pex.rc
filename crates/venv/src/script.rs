@@ -10,7 +10,6 @@ use std::sync::LazyLock;
 use either::Either;
 use pelite::image::IMAGE_SUBSYSTEM_WINDOWS_GUI;
 use pelite::{PeFile, Wrap};
-use python_platform::PythonVersion;
 use regex::Regex;
 use zip::ZipArchive;
 use zip_ext::ZipArchiveExt;
@@ -36,11 +35,30 @@ pub(crate) struct PythonScript {
     pub(crate) shebang: Option<Shebang>,
 }
 
+#[derive(Copy, Clone)]
+pub struct PythonVersion {
+    pub major: u8,
+    pub minor: u8,
+}
+
+impl From<python_platform::PythonVersion> for PythonVersion {
+    fn from(value: python_platform::PythonVersion) -> Self {
+        Self {
+            major: value.major,
+            minor: value.minor,
+        }
+    }
+}
+
+static VERSIONED_PYTHON_REGEX: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+    regex::bytes::Regex::new(r"/(?:python|pypy)\d(?:\.\d+)$").expect("This is a known good regex.")
+});
+
 impl PythonScript {
     pub(crate) fn detect(
         contents: &mut (impl Read + Seek),
         size: u64,
-        python_version: PythonVersion,
+        python_version: Option<PythonVersion>,
     ) -> anyhow::Result<Option<Self>> {
         match Self::detect_posix(contents, python_version)? {
             Either::Left(python_script) => Ok(Some(python_script)),
@@ -50,7 +68,7 @@ impl PythonScript {
 
     fn detect_posix(
         contents: &mut (impl Read + Seek),
-        python_version: PythonVersion,
+        python_version: Option<PythonVersion>,
     ) -> anyhow::Result<Either<Self, &mut (impl Read + Seek)>> {
         let mut buf_read = BufReader::new(contents);
         let mut magic_buf: [u8; 2] = [0; 2];
@@ -102,30 +120,35 @@ impl PythonScript {
             extra_shebang_content = Some(start..end);
         }
         if !is_python {
-            is_python = interpreter.ends_with(b"/python") || interpreter.ends_with(b"pypy");
+            is_python = interpreter.ends_with(b"/python") || interpreter.ends_with(b"/pypy");
         }
-        if !is_python {
-            is_python = interpreter
-                .ends_with(format!("/python{major}", major = python_version.major).as_bytes())
-                || interpreter
-                    .ends_with(format!("/pypy{major}", major = python_version.major).as_bytes());
-        }
-        if !is_python {
-            is_python = interpreter.ends_with(
-                format!(
-                    "/python{major}.{minor}",
-                    major = python_version.major,
-                    minor = python_version.minor
-                )
-                .as_bytes(),
-            ) || interpreter.ends_with(
-                format!(
-                    "/pypy{major}.{minor}",
-                    major = python_version.major,
-                    minor = python_version.minor
-                )
-                .as_bytes(),
-            );
+        if let Some(python_version) = python_version {
+            if !is_python {
+                is_python = interpreter
+                    .ends_with(format!("/python{major}", major = python_version.major).as_bytes())
+                    || interpreter.ends_with(
+                        format!("/pypy{major}", major = python_version.major).as_bytes(),
+                    );
+            }
+            if !is_python {
+                is_python = interpreter.ends_with(
+                    format!(
+                        "/python{major}.{minor}",
+                        major = python_version.major,
+                        minor = python_version.minor
+                    )
+                    .as_bytes(),
+                ) || interpreter.ends_with(
+                    format!(
+                        "/pypy{major}.{minor}",
+                        major = python_version.major,
+                        minor = python_version.minor
+                    )
+                    .as_bytes(),
+                );
+            }
+        } else if !is_python {
+            is_python = VERSIONED_PYTHON_REGEX.is_match(interpreter)
         }
 
         if !is_python {

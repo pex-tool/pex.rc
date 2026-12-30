@@ -453,6 +453,26 @@ impl Interpreter {
     pub fn platform_details(&self) -> &PlatformDetails<'_> {
         self.platform_details.borrow_platform_details()
     }
+
+    pub fn can_build_for(&self, platform_details: &PlatformDetails) -> bool {
+        let details = self.platform_details();
+        let marker_env = details.marker_env();
+        let other_marker_env = platform_details.marker_env();
+        if other_marker_env.os_name() != marker_env.os_name()
+            || other_marker_env.platform_machine() != marker_env.platform_machine()
+            || other_marker_env.implementation_name() != marker_env.implementation_name()
+            || other_marker_env.python_version() != marker_env.python_version()
+        {
+            false
+        } else {
+            let supported_tags = details.supported_tags();
+            let other_tags = platform_details.supported_tags();
+            other_tags.len() == supported_tags.len()
+                && other_tags
+                    .zip(supported_tags)
+                    .all(|(other_tag, tag)| other_tag == tag)
+        }
+    }
 }
 
 impl<'a> PythonPlatform<'a> for Interpreter {
@@ -467,7 +487,7 @@ impl<'a> PythonPlatform<'a> for Interpreter {
         self.platform_details().marker_env()
     }
 
-    fn supported_tags(&self) -> impl Iterator<Item = &'_ str> {
+    fn supported_tags(&self) -> impl ExactSizeIterator<Item = &'_ str> {
         self.platform_details().supported_tags()
     }
 

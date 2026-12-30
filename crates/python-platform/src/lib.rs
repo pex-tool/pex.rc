@@ -70,7 +70,7 @@ impl<T> Deref for NonEmptyVec<T> {
 pub trait PythonPlatform<'a> {
     fn description(&self) -> impl Display;
     fn marker_env(&self) -> &MarkerEnvironment;
-    fn supported_tags(&self) -> impl Iterator<Item = &'_ str>;
+    fn supported_tags(&self) -> impl ExactSizeIterator<Item = &'_ str>;
     fn primary_tag(&self) -> &str;
     fn version(&self) -> Cow<'_, Version> {
         Cow::Borrowed(&self.marker_env().python_full_version().version)
@@ -163,7 +163,7 @@ impl<'a> PythonPlatform<'a> for PlatformDetails<'a> {
         &self.marker_env
     }
 
-    fn supported_tags(&self) -> impl Iterator<Item = &'_ str> {
+    fn supported_tags(&self) -> impl ExactSizeIterator<Item = &'_ str> {
         self.supported_tags.iter().map(AsRef::as_ref)
     }
 

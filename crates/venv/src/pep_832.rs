@@ -35,7 +35,7 @@ fn discover_internal<'a>(
     env: impl Env,
 ) -> anyhow::Result<Virtualenv<'a>> {
     if let Some(venv_path) = env.var_os("VIRTUAL_ENV") {
-        return Virtualenv::load(Cow::Owned(PathBuf::from(venv_path)), scripts)
+        return Virtualenv::load(&PathBuf::from(venv_path), scripts)
             .context("Loading venv specified in VIRTUAL_ENV environment variable");
     }
 
@@ -48,7 +48,7 @@ fn discover_internal<'a>(
     for path in dir.ancestors() {
         let candidate = path.join(".venv");
         if candidate.is_dir() {
-            return Virtualenv::load(Cow::Owned(candidate), scripts).with_context(|| {
+            return Virtualenv::load(&candidate, scripts).with_context(|| {
                 format!(
                     "Loading .venv discovered starting from {dir}",
                     dir = dir.display()
@@ -65,7 +65,7 @@ fn discover_internal<'a>(
                         dir_path
                     }
                 };
-                return Virtualenv::load(Cow::Owned(venv_dir), scripts).with_context(|| {
+                return Virtualenv::load(&venv_dir, scripts).with_context(|| {
                     format!(
                         "Loading venv discovered from .venv re-director file at {candidate}",
                         candidate = candidate.display()
