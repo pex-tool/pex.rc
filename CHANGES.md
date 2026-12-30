@@ -1,5 +1,16 @@
 # Release Notes
 
+## 0.40.0
+
+This release adds support to `pexrc -X build` for `--prefix` installs as an alternative to `--venv`
+repositories. Along with this, `--prefix` installs of individual wheels are also now supported by
+`--wheel`.
+
+In addition `--inject-env` now supports env var replacement by prefixing the env var name with `=`.
+For example, whereas the existing `--inject-env PATH=/usr/bin` only exports `PATH` as `/usr/bin`
+when it is not already present in the environment, `--inject-env =PATH=/usr/bin` will replace `PATH`
+in the environment if it is already present in the environment.
+
 ## 0.39.1
 
 This release upgrades rustls to ensure PQC is always preferred when available.
