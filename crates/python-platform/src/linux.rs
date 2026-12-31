@@ -72,6 +72,7 @@ impl LinuxInfo {
 #[cfg(target_os = "linux")]
 mod linux_info {
     use std::ffi::OsStr;
+    use std::fs::File;
     use std::io::BufRead;
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
@@ -81,7 +82,6 @@ mod linux_info {
     use elf::ElfStream;
     use elf::endian::{AnyEndian, EndianParse};
     use elf::file::{Class, FileHeader};
-    use fs_err::File;
 
     use crate::LinuxInfo;
     use crate::linux::{LibcVersion, Manylinux};

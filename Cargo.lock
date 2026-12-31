@@ -2426,7 +2426,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "elf",
- "fs-err",
  "interpreter",
  "pep440_rs",
  "pep508_rs",
