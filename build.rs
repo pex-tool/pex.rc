@@ -196,7 +196,7 @@ fn main() -> anyhow::Result<()> {
         optional_args.push("profiling");
     }
 
-    let python_proxyw_options = ["--features", "windows"];
+    let python_proxyw_options = ["--features", "windowed"];
 
     println!("cargo::rerun-if-env-changed=PEXRC_TARGETS");
     if all_targets {

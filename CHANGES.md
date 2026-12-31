@@ -1,5 +1,11 @@
 # Release Notes
 
+## 0.40.1
+
+This release fixes `--inject-env` replacement handling introduced in 0.40.0 to work for
+`pexrc inject` when run against PEXes built by older Pex versions without understanding of this
+convention.
+
 ## 0.40.0
 
 This release adds support to `pexrc -X build` for `--prefix` installs as an alternative to `--venv`

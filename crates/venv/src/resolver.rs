@@ -419,7 +419,7 @@ impl InstalledWheel {
     // + https://discuss.python.org/t/clarification-on-a-wheels-header-data/9305
     // + https://discuss.python.org/t/deprecating-the-headers-wheel-data-key/23712
 
-    const COMPILED_PYTHON_EXTENSIONS: &[&str] = &["pyc", "pyd", "pyo"];
+    const COMPILED_PYTHON_EXTENSIONS: &[&str] = &["pyc", "pyo"];
     const IGNORED_METADATA_FILES: &[&str] = &[
         "INSTALLER",
         "RECORD",

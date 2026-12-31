@@ -65,7 +65,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::Sha256;
 use target::SimplifiedTarget;
-use tempfile::{NamedTempFile, TempDir};
+use tempfile::{NamedTempFile, TempDir, TempPath};
 use tracing::{debug, debug_span, info, instrument, warn};
 use url::Url;
 use venv::install::{populate_whl_zip, write_pex_extra_sys_path_support_files};
@@ -3114,22 +3114,22 @@ fn build_pex(
         }
         None => {
             let subject = Cow::Borrowed("ephemeral PEX");
-            enum TempPath {
+            enum TempPex {
                 TempDir(TempDir),
-                TempFile(NamedTempFile),
+                TempPath(TempPath),
             }
-            impl TempPath {
+            impl TempPex {
                 fn path(&self) -> &Path {
                     match self {
-                        TempPath::TempDir(temp_dir) => temp_dir.path(),
-                        TempPath::TempFile(temp_file) => temp_file.path(),
+                        Self::TempDir(temp_dir) => temp_dir.path(),
+                        Self::TempPath(temp_path) => temp_path,
                     }
                 }
             }
-            let temp_path = if packed {
-                TempPath::TempDir(tempfile::tempdir()?)
+            let temp_pex = if packed {
+                TempPex::TempDir(tempfile::tempdir()?)
             } else {
-                TempPath::TempFile(NamedTempFile::new()?)
+                TempPex::TempPath(NamedTempFile::new()?.into_temp_path())
             };
             create_pex(
                 subject,
@@ -3140,7 +3140,7 @@ fn build_pex(
                 pex_info,
                 packed,
                 shebang,
-                temp_path.path(),
+                temp_pex.path(),
                 entry_point,
                 sources,
             )?;
@@ -3153,7 +3153,7 @@ fn build_pex(
                 preferred_python,
                 search_path,
                 python_args,
-                temp_path.path(),
+                temp_pex.path(),
                 args,
                 pex_info.configured_cache_root(),
                 logging_guard,
