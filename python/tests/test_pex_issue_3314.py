@@ -209,7 +209,8 @@ def test_build_from_prefix_repo(tmpdir):
             "--",
             "-c",
             "import cowsay, psutil; cowsay.tux(str(psutil.Process()))",
-        ]
+        ],
+        env=dict(os.environ, PEX_PYTHON_PATH=sys.executable),
     )
 
 
@@ -268,5 +269,6 @@ def test_build_from_individual_prefix_wheels(tmpdir):
                 cowsay.tux(str(psutil.Process()))
                 """
             ),
-        ]
+        ],
+        env=dict(os.environ, PEX_PYTHON_PATH=sys.executable),
     )

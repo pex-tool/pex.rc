@@ -3116,20 +3116,20 @@ fn build_pex(
             let subject = Cow::Borrowed("ephemeral PEX");
             enum TempPath {
                 TempDir(TempDir),
-                TempFile(NamedTempFile),
+                TempPath(tempfile::TempPath),
             }
-            impl TempPath {
-                fn path(&self) -> &Path {
+            impl AsRef<Path> for TempPath {
+                fn as_ref(&self) -> &Path {
                     match self {
-                        TempPath::TempDir(temp_dir) => temp_dir.path(),
-                        TempPath::TempFile(temp_file) => temp_file.path(),
+                        Self::TempDir(temp_dir) => temp_dir.path(),
+                        Self::TempPath(temp_path) => temp_path,
                     }
                 }
             }
             let temp_path = if packed {
                 TempPath::TempDir(tempfile::tempdir()?)
             } else {
-                TempPath::TempFile(NamedTempFile::new()?)
+                TempPath::TempPath(NamedTempFile::new()?.into_temp_path())
             };
             create_pex(
                 subject,
@@ -3140,7 +3140,7 @@ fn build_pex(
                 pex_info,
                 packed,
                 shebang,
-                temp_path.path(),
+                &temp_path,
                 entry_point,
                 sources,
             )?;
@@ -3153,7 +3153,7 @@ fn build_pex(
                 preferred_python,
                 search_path,
                 python_args,
-                temp_path.path(),
+                &temp_path,
                 args,
                 pex_info.configured_cache_root(),
                 logging_guard,
@@ -3274,7 +3274,7 @@ fn create_pex(
     pex_info: &mut RawPexInfo,
     packed: bool,
     shebang: Shebang,
-    path: &Path,
+    path: impl AsRef<Path>,
     entry_point: Option<PexEntryPoint>,
     sources: Sources,
 ) -> anyhow::Result<()> {
@@ -3342,7 +3342,7 @@ fn create_pex(
             clibs,
             proxies,
             shebang,
-            path,
+            path.as_ref(),
             entry_point,
             sources,
         )
@@ -3355,7 +3355,7 @@ fn create_pex(
             clibs,
             proxies,
             shebang,
-            path,
+            path.as_ref(),
             entry_point,
             sources,
         )
@@ -3454,7 +3454,7 @@ fn create_zipapp(
     };
     write_shebang(preferred_python, pex_info, shebang, &mut dst_zip_fp)?;
 
-    let mut dst_zip = ZipWriterExt::new(&dst_zip_fp, *zip_options);
+    let mut dst_zip = ZipWriterExt::new(dst_zip_fp, *zip_options);
     let directory_options = DirectoryOptions::DEFAULT;
 
     adjust_requirements(pex_info, &wheels)?;
@@ -3508,13 +3508,43 @@ fn create_zipapp(
     )?;
     pex_info.write(&mut dst_zip)?;
 
-    dst_zip.finish()?;
+    dst_zip_fp = dst_zip.finish()?;
+
     mark_executable(dst_zip_fp.as_file_mut())?;
 
     if path.is_dir() {
         fs::remove_dir_all(path)?;
     }
+
+    #[cfg(unix)]
     dst_zip_fp.persist(path)?;
+
+    #[cfg(windows)]
+    {
+        // N.B.: Closes the temp file.
+        let mut dst_zip_path = dst_zip_fp.into_temp_path();
+        for attempt in 1..5 {
+            match dst_zip_path.persist(path) {
+                Ok(_) => {
+                    if attempt > 1 {
+                        warn!(
+                            "Took {attempt} attempts to persist ephemeral PEX file because of \
+                            Windows virus scan locks."
+                        )
+                    }
+                    break;
+                }
+                Err(err) if err.error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    dst_zip_path = err.path;
+                    std::thread::sleep(std::time::Duration::from_millis(20 * attempt))
+                }
+                Err(err) => bail!(
+                    "Failed to persist temporary file to {path}: {err}",
+                    path = path.display()
+                ),
+            }
+        }
+    }
 
     Ok(())
 }
@@ -3570,7 +3600,7 @@ fn execute_pex(
     preferred_python: Option<&Interpreter>,
     search_path: Option<SearchPath>,
     python_args: Vec<String>,
-    pex: &Path,
+    pex: impl AsRef<Path>,
     args: Vec<String>,
     custom_pex_root: Option<Cow<Path>>,
     logging_guard: FlushGuard,
@@ -3589,14 +3619,14 @@ fn execute_pex(
     let exit_code = pexrs::boot(
         preferred_python,
         python_args,
-        pex,
+        pex.as_ref(),
         args,
         Some([
-            ("PEX", pex.as_os_str()),
+            ("PEX", pex.as_ref().as_os_str()),
             (
                 "__PEX_EPHEMERAL__",
                 env::join_paths([
-                    pex.as_os_str(),
+                    pex.as_ref().as_os_str(),
                     &env::args_os().next().expect("There is always an argv0"),
                 ])?
                 .as_os_str(),
