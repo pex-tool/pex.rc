@@ -281,6 +281,13 @@ pub(crate) fn create(python: Option<&Path>, pex: Pex, args: VenvArgs) -> anyhow:
     }
     fs::create_dir_all(&args.venv_dir)?;
 
+    let proxy_source = ProxySource::Pex(&pex);
+
+    #[cfg(unix)]
+    let linker = FileSystemLinker();
+    #[cfg(windows)]
+    let linker = venv::PythonProxyLinker(&proxy_source);
+
     let install_scope_state = InstallScopeState::load(&args.venv_dir)?;
     let venv = if install_scope_state.is_partial_install() && !args.force {
         Virtualenv::load(&args.venv_dir, &mut scripts)?
@@ -288,7 +295,7 @@ pub(crate) fn create(python: Option<&Path>, pex: Pex, args: VenvArgs) -> anyhow:
         let venv = Virtualenv::create(
             Cow::Owned(resolve.interpreter),
             Cow::Borrowed(&args.venv_dir),
-            FileSystemLinker(),
+            linker,
             &mut scripts,
             args.system_site_packages,
             pip,
@@ -354,7 +361,6 @@ pub(crate) fn create(python: Option<&Path>, pex: Pex, args: VenvArgs) -> anyhow:
         "populating venv at {venv_dir} for {pex}",
         pex = pex.path.display()
     )));
-    let proxy_source = ProxySource::Pex(&pex);
     install::populate(
         &venv,
         venv.interpreter.details.path.as_ref(),

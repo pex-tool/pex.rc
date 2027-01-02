@@ -195,12 +195,20 @@ impl Interpreter {
         )
     }
 
-    pub fn prefix_rel_paths(&self) -> Vec<Cow<'_, Path>> {
-        Self::candidate_rel_paths(&self.details.version, self.details.pypy_version.is_some())
+    pub fn prefix_scripts_rel_paths(&self) -> Vec<Cow<'_, Path>> {
+        Self::candidate_rel_paths(
+            &self.details.version,
+            self.details.pypy_version.is_some(),
+            true,
+        )
     }
 
     #[cfg(unix)]
-    fn candidate_rel_paths<'a>(version: &PythonVersion, is_pypy: bool) -> Vec<Cow<'a, Path>> {
+    fn candidate_rel_paths<'a>(
+        version: &PythonVersion,
+        is_pypy: bool,
+        _scripts_only: bool,
+    ) -> Vec<Cow<'a, Path>> {
         let mut candidates: Vec<Cow<'_, Path>> = Vec::with_capacity(if is_pypy { 6 } else { 3 });
         if is_pypy {
             candidates.push(Cow::Owned(PathBuf::from(format!(
@@ -228,37 +236,45 @@ impl Interpreter {
     }
 
     #[cfg(windows)]
-    fn candidate_rel_paths<'a>(version: &PythonVersion, is_pypy: bool) -> Vec<Cow<'a, Path>> {
+    fn candidate_rel_paths<'a>(
+        version: &PythonVersion,
+        is_pypy: bool,
+        scripts_only: bool,
+    ) -> Vec<Cow<'a, Path>> {
         if is_pypy {
-            vec![
-                Cow::Borrowed(Path::new("pypy.exe")),
-                Cow::Borrowed(Path::new("python.exe")),
-                Cow::Owned(PathBuf::from(format!(
-                    "Scripts\\pypy{major}.{minor}.exe",
-                    major = version.major,
-                    minor = version.minor
-                ))),
-                Cow::Owned(PathBuf::from(format!(
-                    "Scripts\\pypy{major}.exe",
-                    major = version.major
-                ))),
-                Cow::Borrowed(Path::new("Scripts\\pypy.exe")),
-                Cow::Owned(PathBuf::from(format!(
-                    "Scripts\\python{major}.{minor}.exe",
-                    major = version.major,
-                    minor = version.minor
-                ))),
-                Cow::Owned(PathBuf::from(format!(
-                    "Scripts\\python{major}.exe",
-                    major = version.major
-                ))),
-                Cow::Borrowed(Path::new("Scripts\\python.exe")),
-            ]
+            let mut rel_paths = Vec::with_capacity(if scripts_only { 6 } else { 8 });
+            if !scripts_only {
+                rel_paths.push(Cow::Borrowed(Path::new("pypy.exe")));
+                rel_paths.push(Cow::Borrowed(Path::new("python.exe")));
+            }
+            rel_paths.push(Cow::Owned(PathBuf::from(format!(
+                "Scripts\\pypy{major}.{minor}.exe",
+                major = version.major,
+                minor = version.minor
+            ))));
+            rel_paths.push(Cow::Owned(PathBuf::from(format!(
+                "Scripts\\pypy{major}.exe",
+                major = version.major
+            ))));
+            rel_paths.push(Cow::Borrowed(Path::new("Scripts\\pypy.exe")));
+            rel_paths.push(Cow::Owned(PathBuf::from(format!(
+                "Scripts\\python{major}.{minor}.exe",
+                major = version.major,
+                minor = version.minor
+            ))));
+            rel_paths.push(Cow::Owned(PathBuf::from(format!(
+                "Scripts\\python{major}.exe",
+                major = version.major
+            ))));
+            rel_paths.push(Cow::Borrowed(Path::new("Scripts\\python.exe")));
+            rel_paths
         } else {
-            vec![
-                Cow::Borrowed(Path::new("python.exe")),
-                Cow::Borrowed(Path::new("Scripts\\python.exe")),
-            ]
+            let mut rel_paths = Vec::with_capacity(if scripts_only { 1 } else { 2 });
+            if !scripts_only {
+                rel_paths.push(Cow::Borrowed(Path::new("python.exe")));
+            }
+            rel_paths.push(Cow::Borrowed(Path::new("Scripts\\python.exe")));
+            rel_paths
         }
     }
 
@@ -282,7 +298,8 @@ impl Interpreter {
             _ => false,
         };
         let identification_script = IdentifyInterpreter::read(scripts)?;
-        let candidate_rel_paths = Self::candidate_rel_paths(&version, pypy_version.is_some());
+        let candidate_rel_paths =
+            Self::candidate_rel_paths(&version, pypy_version.is_some(), false);
         let mut re_cache_candidates: Vec<Self> = Vec::with_capacity(candidate_rel_paths.len());
         for rel_path in candidate_rel_paths {
             let candidate_path = prefix.as_ref().join(rel_path);

@@ -1,5 +1,11 @@
 # Release Notes
 
+## 0.40.2
+
+This release fixes Windows venv creation to use `python-proxy` for `python{,w}.exe` and also fix
+gui scripts to be executable from the console in addition to execution via double clicking on the
+desktop, etc.
+
 ## 0.40.1
 
 This release fixes `--inject-env` replacement handling introduced in 0.40.0 to work for

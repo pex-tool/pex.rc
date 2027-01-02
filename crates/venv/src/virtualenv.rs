@@ -206,7 +206,7 @@ impl<'a> Virtualenv<'a> {
     }
 
     pub fn create_additional_pythons(&self) -> anyhow::Result<()> {
-        for rel_path in self.interpreter.prefix_rel_paths() {
+        for rel_path in self.interpreter.prefix_scripts_rel_paths() {
             let dest = self.prefix().join(rel_path.as_ref());
             if !dest.exists() {
                 symlink_or_link_or_copy(&self.interpreter.details.path, dest, true)?;

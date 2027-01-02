@@ -9,9 +9,8 @@ use std::env;
 use std::ffi::CString;
 use std::fmt::Display;
 use std::os::windows::process::CommandExt;
-use std::process::{Child, exit};
+use std::process::{Child, Stdio, exit};
 
-use anyhow::bail;
 use python_proxy::read_proxy;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExA,
@@ -28,24 +27,31 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCSTR, s};
 
 #[macro_export]
-macro_rules! error {
-    ($($fmt_args:tt)*) => {{
-        $crate::error_and_exit(format_args!($($fmt_args)*));
+macro_rules! message {
+    ($caption:literal, $($fmt_args:tt)*) => {{
+        $crate::message_box(s!($caption), format_args!($($fmt_args)*));
     }}
 }
 
-fn error_and_exit(message: impl Display) -> ! {
+fn message_box(caption: PCSTR, message: impl Display) {
     let message = unsafe { CString::new(message.to_string()).unwrap_unchecked() };
     let message = PCSTR::from_raw(message.as_ptr() as *const _);
     unsafe {
         MessageBoxA(
-            None,        // hWnd (No owner window - this is a free-floating error dialog)
-            message,     // lpText
-            s!("Error"), // lpCaption
-            MB_OK,       // uType (Just an Ok button to dismiss the error dialog)
+            None,    // hWnd (No owner window - this is a free-floating error dialog)
+            message, // lpText
+            caption, // lpCaption
+            MB_OK,   // uType (Just an Ok button to dismiss the error dialog)
         )
     };
-    exit(1)
+}
+
+#[macro_export]
+macro_rules! error {
+    ($($fmt_args:tt)*) => {{
+        $crate::message!("Error", $($fmt_args)*);
+        exit(1)
+    }}
 }
 
 fn clear_app_starting_cursor_state() {
@@ -87,6 +93,13 @@ fn main() {
         Ok(proxy) => proxy,
         Err(err) => error!("Failed to prepare python proxy command: {err}"),
     };
+
+    // N.B.: Since we're Windowed we don't have useful Stdio handles and spawning with the inherited
+    // ones leads to os "error 50: The request is not supported" when we are run from the console.
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::null());
+    command.stderr(Stdio::null());
+
     match command.spawn() {
         Ok(mut child) => {
             // Now that we've launched the child asynchronously, perform invisible windowed
