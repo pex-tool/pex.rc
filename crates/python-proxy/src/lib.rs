@@ -42,7 +42,7 @@ impl PythonProxy {
             )));
         };
         if self.has_script {
-            command.arg(self.proxy.as_os_str());
+            command.arg(&self.proxy);
         }
         command.args(env::args_os().skip(1));
         command.env("__PYVENV_LAUNCHER__", &self.proxy);

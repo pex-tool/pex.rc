@@ -46,9 +46,9 @@ def find_and_kill(
             return
 
 
-@pytest.mark.skipif(IS_CI, reason="This test pops up windows and expects a display is present.")
-def test_gui_scripts(tmpdir):
-    # type: (Any) -> None
+@pytest.fixture
+def psgdemos(tmpdir):
+    # type: (Any) -> str
 
     pex_root = os.path.join(str(tmpdir), "pex-root")
     pex = os.path.join(str(tmpdir), "psgdemos.pex")
@@ -63,6 +63,7 @@ def test_gui_scripts(tmpdir):
             "-c",
             dedent(
                 """\
+                import errno
                 import os
                 import sys
 
@@ -70,17 +71,25 @@ def test_gui_scripts(tmpdir):
 
 
                 settings = sg.user_settings_filename(filename="psgdemos.json")
-                if os.path.exists(settings):
+                try:
                     os.remove(settings)
                     print(f"Removed settings at {settings}", file=sys.stderr)
-                else:
+                except OSError as e:
+                    if e.errno != errno.ENOENT:
+                        raise
                     print(f"Settings not present at {settings}", file=sys.stderr)
                 """
             ),
         ],
         env={**os.environ, "PEX_INTERPRETER": "1"},
     )
-    process = subprocess.Popen(args=[sys.executable, injected_pex])
+    return injected_pex
+
+
+def assert_psgdemos(*args):
+    # type: (*str) -> None
+
+    process = subprocess.Popen(args=list(args))
     time.sleep(
         # Windows is slow, at least in my vm. This allows time for the UI to come up before psutil
         # kills it.
@@ -88,3 +97,30 @@ def test_gui_scripts(tmpdir):
     )
     find_and_kill("psgdemos")
     process.wait(timeout=1.0)
+
+
+@pytest.mark.skipif(IS_CI, reason="This test pops up windows and expects a display is present.")
+def test_gui_scripts_pex_entrypoint(psgdemos):
+    # type: (str) -> None
+
+    assert_psgdemos(sys.executable, psgdemos)
+
+
+@pytest.mark.skipif(IS_CI, reason="This test pops up windows and expects a display is present.")
+def test_gui_scripts_venv_script(
+    tmpdir,  # type: Any
+    psgdemos,  # type: str
+):
+    # type: (...) -> None
+
+    venv = os.path.join(str(tmpdir), "venv")
+    subprocess.check_call(
+        args=[sys.executable, psgdemos, "venv", venv], env=dict(os.environ, PEX_TOOLS="1")
+    )
+    if IS_WINDOWS:
+        psgdemos_script = os.path.join(venv, "Scripts", "psgdemos.exe")
+    else:
+        psgdemos_script = os.path.join(venv, "bin", "psgdemos")
+    assert os.path.isfile(psgdemos_script)
+
+    assert_psgdemos(psgdemos_script)
